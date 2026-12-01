@@ -2,10 +2,11 @@ import SwiftUI
 
 struct MenuBarLabelView: View {
   let totalText: String
+  var updatePending = false
 
   var body: some View {
     HStack(spacing: 6) {
-      Image(systemName: "waveform.path.ecg")
+      Image(systemName: updatePending ? "arrow.down.circle.fill" : "waveform.path.ecg")
         .symbolRenderingMode(.hierarchical)
       Text(totalText)
         .font(.system(size: 12, weight: .semibold, design: .rounded))

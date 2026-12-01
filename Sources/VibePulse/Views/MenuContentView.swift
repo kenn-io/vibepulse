@@ -45,6 +45,10 @@ struct MenuContentView: View {
 
       Divider()
 
+      if let update = updaterController.pendingUpdate {
+        updateRow(update)
+      }
+
       controls
     }
     .padding(12)
@@ -173,6 +177,21 @@ struct MenuContentView: View {
       GridItem(.flexible(minimum: 120), alignment: .leading),
       GridItem(.flexible(minimum: 120), alignment: .leading),
     ]
+  }
+
+  private func updateRow(_ update: PendingUpdate) -> some View {
+    HStack(spacing: 8) {
+      Image(systemName: "arrow.down.circle.fill")
+        .foregroundColor(.accentColor)
+      Text(update.version.isEmpty ? "Update" : "Version \(update.version)")
+        .font(.callout)
+      Spacer()
+      Button(update.actionTitle) {
+        updaterController.installPendingUpdate()
+      }
+      .buttonStyle(.borderedProminent)
+      .controlSize(.small)
+    }
   }
 
   private var controls: some View {
@@ -380,6 +399,17 @@ private struct MenuWindowObserver: NSViewRepresentable {
 
     deinit {
       if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+  }
+}
+
+extension PendingUpdate {
+  fileprivate var actionTitle: String {
+    switch self {
+    case .available:
+      return "Update\u{2026}"
+    case .readyToInstall:
+      return "Restart to Update"
     }
   }
 }

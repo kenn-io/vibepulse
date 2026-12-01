@@ -16,7 +16,10 @@ struct VibePulseApp: App {
         .environmentObject(model)
         .environmentObject(updaterController)
     } label: {
-      MenuBarLabelView(totalText: model.menuTotalText)
+      MenuBarLabelView(
+        totalText: model.menuTotalText,
+        updatePending: updaterController.pendingUpdate != nil
+      )
     }
     .menuBarExtraStyle(.window)
     .windowResizability(.contentSize)
