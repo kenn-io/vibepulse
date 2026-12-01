@@ -50,7 +50,7 @@ final class UpdaterController: NSObject, ObservableObject {
   func checkForUpdates() {
     // VibePulse runs without a Dock icon, so macOS never brings it forward on
     // its own. Without this, Sparkle's windows open behind the frontmost app.
-    NSApplication.shared.activate(ignoringOtherApps: true)
+    Self.bringToFront()
     controller?.checkForUpdates(nil)
   }
 
@@ -60,6 +60,14 @@ final class UpdaterController: NSObject, ObservableObject {
       installAndRelaunch?()
     case .available, nil:
       checkForUpdates()
+    }
+  }
+
+  fileprivate static func bringToFront() {
+    if #available(macOS 14.0, *) {
+      NSApplication.shared.activate()
+    } else {
+      NSApplication.shared.activate(ignoringOtherApps: true)
     }
   }
 }
@@ -103,7 +111,7 @@ extension UpdaterController: SPUStandardUserDriverDelegate {
     // Give VibePulse a Dock icon while Sparkle's window is open so the window
     // comes to the front and can be found again with Command-Tab.
     NSApplication.shared.setActivationPolicy(.regular)
-    NSApplication.shared.activate(ignoringOtherApps: true)
+    Self.bringToFront()
   }
 
   func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) {
@@ -116,6 +124,10 @@ extension UpdaterController: SPUStandardUserDriverDelegate {
     if case .available = pendingUpdate {
       pendingUpdate = nil
     }
-    NSApplication.shared.setActivationPolicy(.accessory)
+    // Sparkle calls this before it closes its window. Dropping the Dock icon
+    // while that window is still open does not take effect.
+    DispatchQueue.main.async {
+      NSApplication.shared.setActivationPolicy(.accessory)
+    }
   }
 }

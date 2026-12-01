@@ -194,6 +194,11 @@ struct MenuContentView: View {
     }
   }
 
+  private var isUpdateReadyToInstall: Bool {
+    if case .readyToInstall = updaterController.pendingUpdate { return true }
+    return false
+  }
+
   private var controls: some View {
     HStack {
       Button("Refresh") {
@@ -205,10 +210,13 @@ struct MenuContentView: View {
         model.openSettings()
       }
 
-      Button("Check for Updates\u{2026}") {
-        updaterController.checkForUpdates()
+      // Sparkle runs no new checks while a downloaded update waits for a restart.
+      if !isUpdateReadyToInstall {
+        Button("Check for Updates\u{2026}") {
+          updaterController.checkForUpdates()
+        }
+        .disabled(!updaterController.isAvailable)
       }
-      .disabled(!updaterController.isAvailable)
 
       Spacer()
 
