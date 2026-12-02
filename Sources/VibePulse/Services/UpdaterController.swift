@@ -85,6 +85,20 @@ extension UpdaterController: SPUUpdaterDelegate {
     pendingUpdate = .readyToInstall(version: item.displayVersionString)
     return true
   }
+
+  // Sparkle keeps the update session open while a downloaded update waits, so
+  // the session only ends here if the install was dropped, for example when
+  // the installer helper exits. The saved install action then does nothing,
+  // and the menu should offer "Check for Updates…" again.
+  func updater(
+    _ updater: SPUUpdater,
+    didFinishUpdateCycleFor updateCheck: SPUUpdateCheck,
+    error: Error?
+  ) {
+    guard case .readyToInstall = pendingUpdate else { return }
+    installAndRelaunch = nil
+    pendingUpdate = nil
+  }
 }
 
 extension UpdaterController: SPUStandardUserDriverDelegate {

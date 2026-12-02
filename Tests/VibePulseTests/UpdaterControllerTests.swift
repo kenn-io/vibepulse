@@ -36,6 +36,25 @@ final class UpdaterControllerTests: XCTestCase {
     XCTAssertEqual(updaterController.pendingUpdate, .readyToInstall(version: "0.10.5"))
   }
 
+  func testAbortedInstallStopsOfferingRestart() throws {
+    let updaterController = UpdaterController()
+    let delegate: SPUUpdaterDelegate = updaterController
+    let updater = makeUpdater()
+    var installs = 0
+    _ = delegate.updater?(
+      updater,
+      willInstallUpdateOnQuit: try appcastItem(version: "0.10.5"),
+      immediateInstallationBlock: { installs += 1 })
+
+    delegate.updater?(
+      updater, didFinishUpdateCycleFor: .updatesInBackground,
+      error: NSError(domain: SUSparkleErrorDomain, code: Int(SUError.installationError.rawValue)))
+
+    XCTAssertNil(updaterController.pendingUpdate)
+    updaterController.installPendingUpdate()
+    XCTAssertEqual(installs, 0, "Sparkle dropped the install, so the old handler must not run")
+  }
+
   func testScheduledUpdateWithoutFocusIsLeftToTheMenu() throws {
     let delegate: SPUStandardUserDriverDelegate = UpdaterController()
     let update = try appcastItem(version: "0.10.5")
