@@ -45,6 +45,10 @@ struct MenuContentView: View {
 
       Divider()
 
+      if let update = updaterController.pendingUpdate {
+        updateRow(update)
+      }
+
       controls
     }
     .padding(12)
@@ -175,6 +179,26 @@ struct MenuContentView: View {
     ]
   }
 
+  private func updateRow(_ update: PendingUpdate) -> some View {
+    HStack(spacing: 8) {
+      Image(systemName: "arrow.down.circle.fill")
+        .foregroundColor(.accentColor)
+      Text(update.version.isEmpty ? "Update" : "Version \(update.version)")
+        .font(.callout)
+      Spacer()
+      Button(update.actionTitle) {
+        updaterController.installPendingUpdate()
+      }
+      .buttonStyle(.borderedProminent)
+      .controlSize(.small)
+    }
+  }
+
+  private var isUpdateReadyToInstall: Bool {
+    if case .readyToInstall = updaterController.pendingUpdate { return true }
+    return false
+  }
+
   private var controls: some View {
     HStack {
       Button("Refresh") {
@@ -186,10 +210,13 @@ struct MenuContentView: View {
         model.openSettings()
       }
 
-      Button("Check for Updates\u{2026}") {
-        updaterController.checkForUpdates()
+      // Sparkle runs no new checks while a downloaded update waits for a restart.
+      if !isUpdateReadyToInstall {
+        Button("Check for Updates\u{2026}") {
+          updaterController.checkForUpdates()
+        }
+        .disabled(!updaterController.isAvailable)
       }
-      .disabled(!updaterController.isAvailable)
 
       Spacer()
 
@@ -380,6 +407,17 @@ private struct MenuWindowObserver: NSViewRepresentable {
 
     deinit {
       if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+  }
+}
+
+extension PendingUpdate {
+  fileprivate var actionTitle: String {
+    switch self {
+    case .available:
+      return "Update\u{2026}"
+    case .readyToInstall:
+      return "Restart to Update"
     }
   }
 }
