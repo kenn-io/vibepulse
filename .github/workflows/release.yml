@@ -16,6 +16,7 @@ jobs:
   build-macos:
     name: Build Signed DMG
     runs-on: macos-26
+    environment: release-signing
     permissions:
       contents: write
     steps:
