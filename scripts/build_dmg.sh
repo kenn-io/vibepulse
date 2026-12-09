@@ -107,6 +107,12 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <string>https://github.com/kenn-io/vibepulse/releases/latest/download/appcast.xml</string>
   <key>SUPublicEDKey</key>
   <string>cEYWDZYALSBQ23f4ttD75PSjVqpUIj4atr+vCFnH2M0=</string>
+  <key>SURequireSignedFeed</key>
+  <true/>
+  <key>SUSignedFeedFailureExpirationInterval</key>
+  <integer>0</integer>
+  <key>SUVerifyUpdateBeforeExtraction</key>
+  <true/>
   <key>SUEnableAutomaticChecks</key>
   <true/>
   <key>SUScheduledCheckInterval</key>

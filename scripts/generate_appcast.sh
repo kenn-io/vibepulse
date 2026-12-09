@@ -37,12 +37,17 @@ if [ -z "$SIGN_UPDATE" ] || [ ! -x "$SIGN_UPDATE" ]; then
 fi
 
 SPARKLE_KEY_FILE=""
-CLEANUP_KEY_FILE=""
+cleanup_key_file() {
+  if [ -n "$SPARKLE_KEY_FILE" ]; then
+    rm -f "$SPARKLE_KEY_FILE"
+  fi
+}
+trap cleanup_key_file EXIT
 
 if [ -n "${SPARKLE_ED_PRIVATE_KEY:-}" ]; then
   SPARKLE_KEY_FILE="$(mktemp)"
-  echo "$SPARKLE_ED_PRIVATE_KEY" > "$SPARKLE_KEY_FILE"
-  CLEANUP_KEY_FILE="$SPARKLE_KEY_FILE"
+  chmod 600 "$SPARKLE_KEY_FILE"
+  printf '%s\n' "$SPARKLE_ED_PRIVATE_KEY" > "$SPARKLE_KEY_FILE"
   ED_SIG=$("$SIGN_UPDATE" --ed-key-file "$SPARKLE_KEY_FILE" \
     "$DMG_PATH" | grep -o 'sparkle:edSignature="[^"]*"' \
     | sed 's/sparkle:edSignature="//;s/"//')
@@ -50,10 +55,6 @@ else
   ED_SIG=$("$SIGN_UPDATE" "$DMG_PATH" \
     | grep -o 'sparkle:edSignature="[^"]*"' \
     | sed 's/sparkle:edSignature="//;s/"//')
-fi
-
-if [ -n "$CLEANUP_KEY_FILE" ]; then
-  rm -f "$CLEANUP_KEY_FILE"
 fi
 
 if [ -z "$ED_SIG" ]; then
@@ -114,6 +115,13 @@ cat > "$DIST_DIR/appcast.xml" <<APPCAST
 </rss>
 APPCAST
 
+# --- Sign appcast feed ---
+if [ -n "$SPARKLE_KEY_FILE" ]; then
+  "$SIGN_UPDATE" --ed-key-file "$SPARKLE_KEY_FILE" "$DIST_DIR/appcast.xml"
+else
+  "$SIGN_UPDATE" "$DIST_DIR/appcast.xml"
+fi
+
 # --- Validate ---
 if command -v xmllint > /dev/null 2>&1; then
   xmllint --noout "$DIST_DIR/appcast.xml"
@@ -121,6 +129,11 @@ fi
 
 if ! grep -q 'sparkle:edSignature' "$DIST_DIR/appcast.xml"; then
   echo "Error: sparkle:edSignature missing from appcast.xml"
+  exit 1
+fi
+
+if ! grep -q '<!-- sparkle-signatures:' "$DIST_DIR/appcast.xml"; then
+  echo "Error: sparkle-signatures footer missing from appcast.xml"
   exit 1
 fi
 
