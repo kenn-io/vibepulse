@@ -280,7 +280,7 @@ struct UsageSeriesPoint: Identifiable {
 }
 
 struct ToolTotal: Identifiable {
-  let id = UUID()
+  var id: UsageSeriesKey { series }
   let series: UsageSeriesKey
   let totalCost: Double
 
