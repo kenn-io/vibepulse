@@ -2,7 +2,7 @@
 type: Guide
 title: Local release
 description: How to build, sign, notarize, and publish VibePulse releases locally.
-generated: { by: unknown/unknown, at: "2025-12-29T18:11:07Z" }
+generated: { by: human:wesm, at: "2025-12-29T18:11:07Z" }
 ---
 
 # Local release (signed + notarized)
