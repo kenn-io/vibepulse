@@ -1,8 +1,8 @@
 ---
 type: Guide
 title: GitHub Actions release setup
-description: Set up the workflow that builds, signs, and notarizes releases.
-generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T08:30:47Z" }
+description: How to configure signing and notarization secrets for GitHub Actions releases.
+generated: { by: claude-code/claude-opus-4-6, at: "2026-04-13T18:22:11Z" }
 ---
 
 # GitHub Actions release setup

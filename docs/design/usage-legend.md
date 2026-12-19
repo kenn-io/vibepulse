@@ -1,8 +1,8 @@
 ---
 type: Explanation
 title: Scrollable, value-sorted usage legend
-description: Describe the usage legend sorting and scrolling behavior.
-generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T08:30:47Z" }
+description: How the usage legend sorts entries by cost and limits its height.
+generated: { by: claude-code/claude-opus-5-5, at: "2026-11-12T02:33:04Z" }
 ---
 
 

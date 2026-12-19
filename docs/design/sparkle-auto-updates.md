@@ -1,8 +1,8 @@
 ---
 type: Explanation
 title: Sparkle auto-updates
-description: Describe in-app update delivery through Sparkle.
-generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T08:30:47Z" }
+description: How VibePulse delivers in-app updates with Sparkle and signs release appcasts.
+generated: { by: antigravity/gemini-4-neon, at: "2026-12-09T16:39:05Z" }
 ---
 
 

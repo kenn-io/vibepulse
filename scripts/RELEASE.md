@@ -1,8 +1,8 @@
 ---
 type: Guide
 title: Local release
-description: Build, sign, and notarize a local release.
-generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T08:30:47Z" }
+description: How to build, sign, notarize, and publish VibePulse releases locally.
+generated: { by: unknown/unknown, at: "2025-12-29T18:11:07Z" }
 ---
 
 # Local release (signed + notarized)
