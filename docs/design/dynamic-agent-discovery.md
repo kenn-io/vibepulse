@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Dynamic agentsview agent discovery
+description: Explain how VibePulse discovers and displays coding agents dynamically.
+generated: { by: codex/gpt-6, at: "2026-12-19T08:30:47Z" }
+---
+
 
 # Dynamic agentsview agent discovery
 

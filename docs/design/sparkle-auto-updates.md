@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Sparkle auto-updates
+description: Describe in-app update delivery through Sparkle.
+generated: { by: codex/gpt-6, at: "2026-12-19T08:30:47Z" }
+---
+
 
 # Sparkle auto-updates
 
