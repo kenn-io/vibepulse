@@ -1,3 +1,10 @@
+---
+type: Guide
+title: GitHub Actions release setup
+description: Set up the workflow that builds, signs, and notarizes releases.
+generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T08:30:47Z" }
+---
+
 # GitHub Actions release setup
 
 This doc covers the one-time setup for the `.github/workflows/release.yml`
