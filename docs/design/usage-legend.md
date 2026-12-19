@@ -2,7 +2,7 @@
 type: Explanation
 title: Scrollable, value-sorted usage legend
 description: Describe the usage legend sorting and scrolling behavior.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:30:47Z" }
+generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T08:30:47Z" }
 ---
 
 

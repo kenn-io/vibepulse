@@ -2,7 +2,7 @@
 type: Guide
 title: Local release
 description: Build, sign, and notarize a local release.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:30:47Z" }
+generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T08:30:47Z" }
 ---
 
 # Local release (signed + notarized)
