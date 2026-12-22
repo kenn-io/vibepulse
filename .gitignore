@@ -25,5 +25,3 @@ DerivedData/
 
 # Release artifacts
 dist/
-
-/.roborev/
