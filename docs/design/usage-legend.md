@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Scrollable, value-sorted usage legend
+description: How the usage legend sorts entries by cost and limits its height.
+generated: { by: claude-code/claude-opus-5-5, at: "2026-11-12T02:33:04Z" }
+---
+
 
 # Scrollable, value-sorted usage legend
 

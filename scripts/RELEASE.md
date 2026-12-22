@@ -1,3 +1,10 @@
+---
+type: Guide
+title: Local release
+description: How to build, sign, notarize, and publish VibePulse releases locally.
+generated: { by: human:wesm, at: "2025-12-29T18:11:07Z" }
+---
+
 # Local release (signed + notarized)
 
 This project ships releases locally to avoid CI/CD credentials.

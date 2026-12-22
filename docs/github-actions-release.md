@@ -1,3 +1,10 @@
+---
+type: Guide
+title: GitHub Actions release setup
+description: How to configure signing and notarization secrets for GitHub Actions releases.
+generated: { by: claude-code/claude-opus-4-6, at: "2026-04-13T18:22:11Z" }
+---
+
 # GitHub Actions release setup
 
 This doc covers the one-time setup for the `.github/workflows/release.yml`

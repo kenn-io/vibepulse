@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Dynamic agentsview agent discovery
+description: How VibePulse discovers agents with recent priced usage and imports their data.
+generated: { by: codex/gpt-6-astra, at: "2026-10-13T23:06:31Z" }
+---
+
 
 # Dynamic agentsview agent discovery
 

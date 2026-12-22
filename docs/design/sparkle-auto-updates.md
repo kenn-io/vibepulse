@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Sparkle auto-updates
+description: How VibePulse delivers in-app updates with Sparkle and signs release appcasts.
+generated: { by: antigravity/gemini-4-neon, at: "2026-12-09T16:39:05Z" }
+---
+
 
 # Sparkle auto-updates
 
