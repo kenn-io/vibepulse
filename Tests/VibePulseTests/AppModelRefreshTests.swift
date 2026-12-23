@@ -146,6 +146,17 @@ final class AppModelRefreshTests: XCTestCase {
   }
 
   @MainActor
+  func testNewCalendarDayRefreshesWithoutWaitingForTheTimer() async throws {
+    let (model, fetcher, _) = try makeModel()
+    await finishRefresh(model)
+
+    NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
+    await waitForMenuTotal(2, model: model)
+    await finishRefresh(model)
+    XCTAssertEqual(fetcher.requestCount, 2)
+  }
+
+  @MainActor
   func testConditionalRefreshRunsWhenPreviousRefreshFinishesAfterMidnight() async throws {
     let (model, fetcher, store) = try makeModel()
     await finishRefresh(model)

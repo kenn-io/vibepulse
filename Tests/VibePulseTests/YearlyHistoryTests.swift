@@ -304,7 +304,7 @@ final class YearlyHistoryTests: XCTestCase {
   }
 
   @MainActor
-  func testFailedManualYearRefreshRetriesTheYearEvenAfterAnEarlierSuccess() async throws {
+  func testFailedYearReportRetriesOnlyThatAgentWhileTheYearIsShown() async throws {
     let (model, fetcher) = try makeModel()
     await finishRefresh(model)
     model.chartMode = .oneYear
@@ -315,10 +315,21 @@ final class YearlyHistoryTests: XCTestCase {
     XCTAssertNotNil(model.statusMessage)
     XCTAssertEqual(fetcher.yearRequests, 4)
 
-    model.refreshIfNeeded()
+    model.chartMode = .today
+    model.refreshNow(refreshHistory: false)
     await finishRefresh(model)
     XCTAssertNil(model.statusMessage)
-    XCTAssertEqual(fetcher.yearRequests, 6)
+    XCTAssertEqual(fetcher.yearRequests, 4)
+
+    model.chartMode = .oneYear
+    await finishRefresh(model)
+    XCTAssertNil(model.statusMessage)
+    XCTAssertEqual(fetcher.yearRequests, 5)
+    XCTAssertEqual(model.monthlySeries.reduce(0) { $0 + $1.cost }, 15)
+
+    model.refreshNow(refreshHistory: false)
+    await finishRefresh(model)
+    XCTAssertEqual(fetcher.yearRequests, 5)
   }
 
   @MainActor

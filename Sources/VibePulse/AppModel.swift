@@ -19,6 +19,8 @@ final class AppModel: ObservableObject {
   @Published private(set) var chartDateContext = UsageDateContext()
   @Published var lastUpdated: Date?
   @Published var statusMessage: String?
+  /// Set for the whole run when a database could not be opened at launch.
+  let databaseWarning: String?
   @Published var isRefreshing = false
   @Published var isMaintaining = false
   @Published var chartMode: ChartMode = .today {
@@ -93,7 +95,7 @@ final class AppModel: ObservableObject {
   private let settingsWindowController = SettingsWindowController()
   private let welcomeWindowController = WelcomeWindowController()
   private var timer: DispatchSourceTimer?
-  private var timeZoneObserver: NSObjectProtocol?
+  private var clockObservers: [NSObjectProtocol] = []
   private var timezoneRefreshState: UsageRefreshTimezoneState
   private var isUpdatingLoginItem = false
   private let combinedStore: UsageStore
@@ -105,6 +107,8 @@ final class AppModel: ObservableObject {
   private let nonAutomatedRefreshService: UsageRefreshService
   private var sourceConfigurationGeneration = 0
   private var lastYearRefresh: UsageDateContext?
+  // Agents whose part of the last year import failed. The year view retries only these.
+  private var failedYearAgents: Set<UsageAgent> = []
   private var pendingRefresh: (now: Date, refreshHistory: Bool)?
   private var sourceNeedsInvalidation = false
   private let fetcher: UsageFetching
@@ -164,12 +168,12 @@ final class AppModel: ObservableObject {
     }
 
     // Each database falls back alone, so one unreadable file keeps the other's history.
-    var databaseUnavailable = false
+    var databaseError: Error?
     func openStore(_ open: () throws -> UsageStore) -> UsageStore {
       do {
         return try open()
       } catch {
-        databaseUnavailable = true
+        databaseError = error
         return try! UsageStore(path: ":memory:")
       }
     }
@@ -179,20 +183,32 @@ final class AppModel: ObservableObject {
         ?? (suppliedStore != nil
           ? UsageStore(path: ":memory:") : UsageStore.defaultStore(includeAutomated: false))
     }
-    if databaseUnavailable {
-      statusMessage = "Database unavailable. Running without persistence."
+    databaseWarning = databaseError.map {
+      "Database unavailable. Running without persistence. \($0.localizedDescription)"
     }
     refreshService = UsageRefreshService(fetcher: fetcher, store: combinedStore)
     nonAutomatedRefreshService = UsageRefreshService(fetcher: fetcher, store: nonAutomatedStore)
-    timeZoneObserver = NotificationCenter.default.addObserver(
-      forName: .NSSystemTimeZoneDidChange,
-      object: nil,
-      queue: .main
-    ) { [weak self] _ in
-      Task { @MainActor [weak self] in
-        self?.handleSystemTimeZoneChange()
-      }
-    }
+    clockObservers = [
+      NotificationCenter.default.addObserver(
+        forName: .NSSystemTimeZoneDidChange,
+        object: nil,
+        queue: .main
+      ) { [weak self] _ in
+        Task { @MainActor [weak self] in
+          self?.handleSystemTimeZoneChange()
+        }
+      },
+      // Posted at midnight, or on wake when the Mac slept through it.
+      NotificationCenter.default.addObserver(
+        forName: .NSCalendarDayChanged,
+        object: nil,
+        queue: .main
+      ) { [weak self] _ in
+        Task { @MainActor [weak self] in
+          self?.handleCalendarDayChange()
+        }
+      },
+    ]
 
     let initialContext = UsageDateContext()
     if !sourceNeedsInvalidation,
@@ -211,15 +227,13 @@ final class AppModel: ObservableObject {
 
   deinit {
     timer?.cancel()
-    if let timeZoneObserver {
-      NotificationCenter.default.removeObserver(timeZoneObserver)
-    }
+    clockObservers.forEach(NotificationCenter.default.removeObserver)
   }
 
   func refreshIfNeeded(now: Date = Date()) {
     let context = UsageDateContext(now: now)
     if let lastUpdated, statusMessage == nil,
-      !needsYearRefresh(context: context),
+      !needsYearRefresh(context: context), yearAgentsToRetry.isEmpty,
       !timezoneRefreshState.shouldInvalidateCurrentDay(for: context.timeZone.identifier),
       lastUpdated >= context.startOfToday, lastUpdated <= now,
       now.timeIntervalSince(lastUpdated) < Double(refreshInterval.seconds)
@@ -227,6 +241,10 @@ final class AppModel: ObservableObject {
       return
     }
     refreshNow(now: now, refreshHistory: false)
+  }
+
+  private var yearAgentsToRetry: Set<UsageAgent> {
+    chartMode == .oneYear ? failedYearAgents : []
   }
 
   private func needsYearRefresh(context: UsageDateContext) -> Bool {
@@ -297,7 +315,11 @@ final class AppModel: ObservableObject {
       agentsviewPath: agentsviewPath)
     let retainedAgents = !includeYear && lastYearRefresh != nil ? discoveredAgents : []
     let previousAgents = discoveredAgents
-    if includeYear { lastYearRefresh = nil }
+    let retriedYearAgents = includeYear ? [] : yearAgentsToRetry
+    if includeYear {
+      lastYearRefresh = nil
+      failedYearAgents = []
+    }
     let invalidateCurrentDay = timezoneRefreshState.shouldInvalidateCurrentDay(
       for: context.timeZone.identifier)
     if invalidateCurrentDay { clearPublishedUsage() }
@@ -335,6 +357,7 @@ final class AppModel: ObservableObject {
       context.serverURL.isEmpty ? [true] : [effectiveIncludeAutomated, !effectiveIncludeAutomated]
     var succeeded: [UsageRefreshResult] = []
     var errors: [String] = []
+    var failedAgents: Set<UsageAgent> = []
     for includeAutomated in scopes {
       let service = includeAutomated ? refreshService : nonAutomatedRefreshService
       let scopeContext = UsageDateContext(
@@ -343,13 +366,18 @@ final class AppModel: ObservableObject {
         serverToken: context.serverToken,
         agentsviewPath: context.agentsviewPath)
       let report = await Task.detached(priority: .userInitiated) {
-        Result { try service.refresh(context: scopeContext, retainedAgents: retainedAgents) }
+        Result {
+          try service.refresh(
+            context: scopeContext, retainedAgents: retainedAgents,
+            yearAgents: retriedYearAgents)
+        }
       }.value
       guard refreshContextIsCurrent(context, sourceGeneration: sourceGeneration) else { return }
       switch report {
       case .success(let result):
         succeeded.append(result)
         errors += result.importErrors
+        failedAgents.formUnion(result.failedAgents)
         if let labels = result.machineLabels { publishMachineLabels(labels) }
         // Keep the other scope's agents until its discovery has completed.
         let agents = Array(Set(succeeded.flatMap(\.discoveredAgents) + previousAgents)).sorted()
@@ -376,9 +404,14 @@ final class AppModel: ObservableObject {
       if agentsChanged { reloadFromStore(context: UsageDateContext()) }
     }
     statusMessage = errors.isEmpty ? nil : errors.joined(separator: " | ")
-    if errors.isEmpty {
-      lastUpdated = context.now
-      if context.includesYear { lastYearRefresh = context }
+    if errors.isEmpty { lastUpdated = context.now }
+    if succeeded.count == scopes.count {
+      if context.includesYear {
+        lastYearRefresh = context
+        failedYearAgents = failedAgents
+      } else {
+        failedYearAgents.subtract(retriedYearAgents.subtracting(failedAgents))
+      }
     }
     if !context.includesYear && needsYearRefresh(context: UsageDateContext()) {
       refreshNow(refreshHistory: false)
@@ -432,6 +465,12 @@ final class AppModel: ObservableObject {
     refreshNow()
   }
 
+  private func handleCalendarDayChange() {
+    // Show the new day's total even if the refresh below fails.
+    reloadFromStoreIfTimezoneReady()
+    refreshNow(refreshHistory: false)
+  }
+
   private func persistTimezoneRefreshState() {
     if let lastSuccessfulTimeZone = timezoneRefreshState.lastSuccessfulTimeZone {
       defaults.set(lastSuccessfulTimeZone, forKey: DefaultsKey.lastUsageTimeZone)
@@ -459,6 +498,7 @@ final class AppModel: ObservableObject {
     machineTotals = []
     lastUpdated = nil
     lastYearRefresh = nil
+    failedYearAgents = []
   }
 
   private func showWelcomeIfNeeded() {
