@@ -307,39 +307,60 @@ final class YearlyHistoryTests: XCTestCase {
   func testFailedYearReportRetriesOnlyThatAgentWhileTheYearIsShown() async throws {
     let (model, fetcher) = try makeModel()
     await finishRefresh(model)
+    fetcher.failNextYearReport()
     model.chartMode = .oneYear
     await finishRefresh(model)
-    fetcher.failNextYearReport()
-    model.refreshNow()
-    await finishRefresh(model)
     XCTAssertNotNil(model.statusMessage)
-    XCTAssertEqual(fetcher.yearRequests, 4)
+    XCTAssertEqual(fetcher.yearRequests, 2)
+    XCTAssertEqual(model.monthlySeries.reduce(0) { $0 + $1.cost }, 12)
 
     model.chartMode = .today
     model.refreshNow(refreshHistory: false)
     await finishRefresh(model)
     XCTAssertNil(model.statusMessage)
-    XCTAssertEqual(fetcher.yearRequests, 4)
+    XCTAssertEqual(fetcher.yearRequests, 2)
 
     model.chartMode = .oneYear
     await finishRefresh(model)
     XCTAssertNil(model.statusMessage)
-    XCTAssertEqual(fetcher.yearRequests, 5)
+    XCTAssertEqual(fetcher.yearRequests, 3)
     XCTAssertEqual(model.monthlySeries.reduce(0) { $0 + $1.cost }, 15)
 
     model.refreshNow(refreshHistory: false)
     await finishRefresh(model)
-    XCTAssertEqual(fetcher.yearRequests, 5)
+    XCTAssertEqual(fetcher.yearRequests, 3)
   }
 
   @MainActor
-  private func makeModel() throws -> (AppModel, HistoryUsageFetcher) {
+  func testYearReportFailingInOneServerHistoryIsRetried() async throws {
+    let (model, fetcher) = try makeModel(serverURL: "https://example.com")
+    await finishRefresh(model)
+    // The first history fails for one agent, then the second succeeds for both.
+    fetcher.failNextYearReport()
+    model.chartMode = .oneYear
+    await finishRefresh(model)
+    XCTAssertEqual(fetcher.yearRequests, 4)
+    XCTAssertEqual(model.monthlySeries.reduce(0) { $0 + $1.cost }, 12)
+
+    model.refreshNow(refreshHistory: false)
+    await finishRefresh(model)
+    XCTAssertEqual(fetcher.yearRequests, 6)
+    XCTAssertEqual(model.monthlySeries.reduce(0) { $0 + $1.cost }, 15)
+
+    model.refreshNow(refreshHistory: false)
+    await finishRefresh(model)
+    XCTAssertEqual(fetcher.yearRequests, 6)
+  }
+
+  @MainActor
+  private func makeModel(serverURL: String = "") throws -> (AppModel, HistoryUsageFetcher) {
     let suite = "VibePulseTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
     defaults.set(true, forKey: "hasSeenWelcome")
     defaults.set("manual", forKey: "maintenanceMode")
     defaults.set("5m", forKey: "refreshInterval")
+    defaults.set(serverURL, forKey: "agentsviewServerURL")
     let fetcher = HistoryUsageFetcher()
     let model = AppModel(
       defaults: defaults, store: try UsageStore(path: ":memory:"),
