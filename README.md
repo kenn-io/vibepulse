@@ -1,24 +1,47 @@
-# VibePulse
+<p align="center">
+  <img src="assets/icon/vibepulse.png" width="160" height="160" alt="VibePulse app icon">
+</p>
 
-VibePulse is a macOS menu bar app that tracks token spend for locally used AI coding agents parsed by [agentsview](https://github.com/kenn-io/agentsview).
-
-## Highlights
-
-- Agents parsed by the installed agentsview version appear when they have positive-cost usage in the selected history window
-- Combined daily total in the menu bar (what you would pay per token without a subscription)
-- Today view shows cumulative spend over the day
-- 7-day and 30-day views show daily totals
-- 1-year view shows monthly totals for the last 12 calendar months, including the current month
-- Group charts by agent, model, or machine
-- Configurable refresh schedule
-- Built-in data maintenance for historical imports
-
-## Screenshots
+<h1 align="center">VibePulse</h1>
 
 <p align="center">
-  <img src="docs/screenshots/vibepulse_today.png" alt="Today view" width="48%" />
-  <img src="docs/screenshots/vibepulse_30day.png" alt="30-day view" width="48%" />
+  <a href="Package.swift"><img src="https://img.shields.io/badge/Swift-5.9+-F05138?logo=swift&amp;logoColor=white" alt="Swift 5.9+"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+  <a href="docs/"><img src="https://img.shields.io/badge/Docs-GitHub-blue" alt="Docs"></a>
+  <a href="https://discord.gg/fDnmxB8Wkq"><img src="https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&amp;logoColor=white" alt="Discord"></a>
 </p>
+
+<p align="center">
+  <a href="docs/">Documentation</a> ·
+  <a href="#install">Setup Guide</a> ·
+  <a href="https://github.com/kenn-io/vibepulse/releases/latest">Download</a>
+</p>
+
+**See what your AI coding agents cost, from the macOS menu bar.**
+
+VibePulse is a macOS menu bar app that tracks token spend for locally used AI
+coding agents parsed by [agentsview](https://github.com/kenn-io/agentsview). The
+menu bar shows your combined total for the day: what you would pay per token
+without a subscription. Open it to chart that spend over time.
+
+<p align="center">
+  <img src="docs/screenshots/vibepulse_today.png" width="367" alt="VibePulse open from the menu bar, charting today's cumulative spend for Claude Code and Codex">
+</p>
+
+## What you can do
+
+- **Watch today's spend.** The Today view shows cumulative spend over the day.
+- **Look back up to a year.** The 7-day view shows running totals across the
+  week, the 30-day view shows daily totals, and the 1-year view shows monthly
+  totals for the last 12 calendar months, including the current month.
+- **See where the money goes.** Group charts by agent, model, or machine.
+- **Pick up new agents automatically.** Any agent parsed by your installed
+  agentsview version appears once it has positive-cost usage in the selected
+  history window.
+- **Choose how often it refreshes.** Set a background schedule from every
+  5 minutes to once a day. See [Settings](#settings).
+- **Keep older history consistent.** Built-in data maintenance normalizes the
+  dates in stored usage, automatically or on demand.
 
 ## Requirements
 
@@ -28,9 +51,10 @@ VibePulse is a macOS menu bar app that tracks token spend for locally used AI co
 
 ## Install
 
-1. Download the latest `.dmg` from GitHub Releases.
+1. Download the latest `.dmg` from [GitHub Releases](https://github.com/kenn-io/vibepulse/releases/latest).
 2. Drag `VibePulse.app` to your Applications folder.
 3. Launch it. If macOS blocks the app, open System Settings -> Privacy & Security and allow it.
+4. [Set up agentsview](#agentsview-setup) if it is not already installed.
 
 ## First run
 
@@ -68,9 +92,13 @@ For mise installations, VibePulse automatically checks `~/.local/share/mise/shim
 - **Startup**: Start VibePulse at login (macOS may require approval).
 - **Dependencies**: Set an AgentsView server URL and optional token, or a custom local `agentsview` path.
 - **Refresh**: Choose how often the app refreshes in the background (5m, 15m, 1h, 4h, 1d). Opening the menu fetches recent usage immediately, including changes from an AgentsView sync. The Refresh button also fetches immediately.
-- **Data Maintenance**: Normalize historical data and rerun import fixes.
+- **Data Maintenance**: Normalize the dates in stored historical usage, automatically or on demand.
 
 Select **1 Year** to import older history and show monthly totals. The first load can take longer than a normal refresh. The app keeps that history locally and reuses the year import for the rest of the day while it is running. Between year imports, opening the menu and scheduled refreshes fetch only 30 days. While viewing the year, a new day or source/timezone change renews the year import, and **Refresh** reloads it immediately.
+
+<p align="center">
+  <img src="docs/screenshots/vibepulse_30day.png" width="364" alt="30-day view with daily totals for each agent">
+</p>
 
 ## Security & privacy
 
@@ -100,7 +128,6 @@ scripts/build_dmg.sh v0.1.0
 
 The DMG will be created in `dist/`.
 
-
 ## License
 
-MIT
+[MIT](LICENSE)
