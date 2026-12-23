@@ -5,7 +5,7 @@ struct UsageDateContext: Sendable {
   let timeZone: TimeZone
   let calendar: Calendar
   let todayKey: String
-  let usageWindowStartKey: String
+  private(set) var usageWindowStartKey: String
   let startOfToday: Date
   let startOfNextDay: Date
   let includeAutomated: Bool
@@ -13,7 +13,7 @@ struct UsageDateContext: Sendable {
   let serverURL: String
   let serverToken: String
   let agentsviewPath: String
-  let includesYear: Bool
+  private(set) var includesYear: Bool
   let yearStart: Date
   let yearEnd: Date
 
@@ -54,6 +54,13 @@ struct UsageDateContext: Sendable {
     self.includesYear = includesYear
     self.yearStart = yearStart
     self.yearEnd = month.end
+  }
+
+  func includingYear() -> UsageDateContext {
+    var context = self
+    context.includesYear = true
+    context.usageWindowStartKey = DateHelper.dateKey(for: yearStart, in: timeZone)
+    return context
   }
 }
 

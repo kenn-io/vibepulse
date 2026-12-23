@@ -2,10 +2,17 @@ import Foundation
 import SQLite3
 
 final class UsageStore: @unchecked Sendable {
-  enum StoreError: Error {
+  enum StoreError: LocalizedError {
     case openFailed(String)
     case prepareFailed(String)
     case executeFailed(String)
+
+    var errorDescription: String? {
+      switch self {
+      case .openFailed(let reason), .prepareFailed(let reason), .executeFailed(let reason):
+        return "Database error: \(reason)."
+      }
+    }
   }
 
   private let db: OpaquePointer?

@@ -3,6 +3,7 @@ import Foundation
 struct UsageRefreshResult: Sendable {
   let discoveredAgents: [UsageAgent]
   let importErrors: [String]
+  let failedAgents: [UsageAgent]
   let machineLabels: MachineLabels?
 }
 
@@ -15,9 +16,11 @@ final class UsageRefreshService: @unchecked Sendable {
     self.store = store
   }
 
+  /// Imports every discovered agent for the window in `context`, and `yearAgents` for the year.
   func refresh(
     context: UsageDateContext,
-    retainedAgents: [UsageAgent] = []
+    retainedAgents: [UsageAgent] = [],
+    yearAgents: Set<UsageAgent> = []
   ) throws -> UsageRefreshResult {
     let agents = try fetcher.discoverAgents(using: context).sorted()
     // Agents missing from discovery have no usage in the window, even if another
@@ -29,11 +32,16 @@ final class UsageRefreshService: @unchecked Sendable {
     // CLI labels are already cached by discovery. Server labels refresh independently.
     let machineLabels =
       context.serverURL.isEmpty ? try? fetcher.fetchMachineLabels(using: context) : nil
-    let reports = agents.map { DailyTotalsFetch(fetcher: fetcher, agent: $0, context: context) }
+    let reports = yearAgents.union(agents).sorted().map {
+      DailyTotalsFetch(
+        fetcher: fetcher, agent: $0,
+        context: yearAgents.contains($0) ? context.includingYear() : context)
+    }
     let queue = OperationQueue()
     queue.maxConcurrentOperationCount = 2
     queue.addOperations(reports, waitUntilFinished: true)
     var errors: [String] = []
+    var failedAgents: [UsageAgent] = []
 
     // Fetches can finish in any order; imports and errors retain the agent order.
     for report in reports {
@@ -43,7 +51,7 @@ final class UsageRefreshService: @unchecked Sendable {
         try store.replaceDailyTotals(
           tool: agent,
           totals: totals,
-          dateContext: context)
+          dateContext: report.context)
         if let todayTotal = totals.first(where: {
           DateHelper.normalizedDateKey(from: $0.dateKey, in: context.timeZone)
             == context.todayKey
@@ -71,6 +79,7 @@ final class UsageRefreshService: @unchecked Sendable {
           try store.deleteCurrentDaySamples(for: agent, using: context)
         }
       } catch {
+        failedAgents.append(agent)
         errors.append("\(agent.displayName): \(error.localizedDescription)")
       }
     }
@@ -78,14 +87,15 @@ final class UsageRefreshService: @unchecked Sendable {
     return UsageRefreshResult(
       discoveredAgents: Array(Set(agents + retainedAgents)).sorted(),
       importErrors: errors,
+      failedAgents: failedAgents,
       machineLabels: machineLabels)
   }
 }
 
 private final class DailyTotalsFetch: Operation, @unchecked Sendable {
   let agent: UsageAgent
+  let context: UsageDateContext
   private let fetcher: UsageFetching
-  private let context: UsageDateContext
   private let lock = NSLock()
   private var fetchedResult: Result<[DailyTotal], Error>?
 

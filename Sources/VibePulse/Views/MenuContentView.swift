@@ -17,6 +17,11 @@ struct MenuContentView: View {
     return VStack(alignment: .leading, spacing: 12) {
       header
       totalSection
+      if let warning = model.databaseWarning {
+        Text(warning)
+          .font(.caption)
+          .foregroundColor(.red)
+      }
       selectorControls
 
       Text(chartCaption)
