@@ -14,6 +14,8 @@ protocol UsageFetching: Sendable {
 final class UsageFetcher: UsageFetching, @unchecked Sendable {
   enum FetchError: Error {
     case commandFailed(String)
+    case serverFailed(status: Int, reason: String?)
+    case notAgentsviewServer
     case invalidOutput
     case agentsviewNotFound(String?)
     case invalidServerURL(String)
@@ -125,7 +127,12 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       }
       request.setValue("Bearer \(context.serverToken)", forHTTPHeaderField: "Authorization")
     }
-    return try requestLoader(request)
+    let data = try requestLoader(request)
+    // Every route used here answers with a JSON object. A login or proxy page does not.
+    guard data.first(where: { !$0.isASCIIWhitespace }) == UInt8(ascii: "{") else {
+      throw FetchError.notAgentsviewServer
+    }
+    return data
   }
 
   // Refresh workers use a synchronous fetching contract on background threads.
@@ -139,7 +146,9 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       } else if let response = response as? HTTPURLResponse,
         !(200..<300).contains(response.statusCode)
       {
-        value = .failure(FetchError.commandFailed("Server returned HTTP \(response.statusCode)."))
+        value = .failure(
+          FetchError.serverFailed(
+            status: response.statusCode, reason: data.flatMap(errorReason(inJSON:))))
       } else if let data {
         value = .success(data)
       } else {
@@ -150,6 +159,27 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     }.resume()
     finished.wait()
     return try result.withLock { try $0!.get() }
+  }
+
+  /// The explanation in an agentsview JSON error, from either its CLI or its server.
+  static func errorReason(inJSON data: Data) -> String? {
+    guard let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      return nil
+    }
+    // CLI errors carry a category in `error` and the explanation in `message`.
+    return ["message", "detail", "error"].lazy
+      .compactMap { body[$0] as? String }
+      .first { !$0.isEmpty }
+  }
+
+  /// Failed commands can print hundreds of progress lines before the error itself.
+  static func commandFailureReason(_ output: String) -> String {
+    let lines = output.split(whereSeparator: \.isNewline)
+      .map { $0.trimmingCharacters(in: .whitespaces) }
+      .filter { !$0.isEmpty }
+      .reversed()
+    return lines.lazy.compactMap { errorReason(inJSON: Data($0.utf8)) }.first
+      ?? lines.first ?? "Usage command failed."
   }
 
   static func normalizedServerURL(_ configuredURL: String) -> String {
@@ -509,8 +539,8 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     for rawRow in rows {
       guard
         let row = rawRow as? [String: Any],
+        // Usage from an account rather than a machine has an empty name.
         let machineName = row["machineName"] as? String,
-        !machineName.isEmpty,
         let cost = parseNumber(row["cost"])
       else {
         throw FetchError.invalidOutput
@@ -543,11 +573,20 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
   }
 }
 
+extension UInt8 {
+  fileprivate var isASCIIWhitespace: Bool { [0x20, 0x09, 0x0A, 0x0D].contains(self) }
+}
+
 extension UsageFetcher.FetchError: LocalizedError {
   var errorDescription: String? {
     switch self {
     case .commandFailed(let output):
-      return output.isEmpty ? "Usage command failed." : output
+      return UsageFetcher.commandFailureReason(output)
+    case .serverFailed(let status, let reason):
+      return reason.map { "Server returned HTTP \(status): \($0)" }
+        ?? "Server returned HTTP \(status)."
+    case .notAgentsviewServer:
+      return "The server address doesn't seem to be an AgentsView server."
     case .invalidOutput:
       return "Usage command returned invalid JSON."
     case .agentsviewNotFound(let override):

@@ -242,6 +242,36 @@ final class UsageFetcherTests: XCTestCase {
     }
   }
 
+  func testFailuresShowTheReasonInsteadOfTheWholeOutput() {
+    let progress = "Data version changed, running full resync...\r10%\r20%\n"
+    for (output, expected) in [
+      (progress + "Error: database is locked\n", "Error: database is locked"),
+      (
+        progress + #"{"error":"usage","message":"unknown flag: --since","hint":"run --help"}"#,
+        "unknown flag: --since"
+      ),
+      ("", "Usage command failed."),
+    ] {
+      XCTAssertEqual(
+        UsageFetcher.FetchError.commandFailed(output).localizedDescription, expected)
+    }
+    XCTAssertEqual(
+      UsageFetcher.errorReason(inJSON: Data(#"{"error":"invalid timezone"}"#.utf8)),
+      "invalid timezone")
+  }
+
+  func testWebPageFromServerIsNotReportedAsInvalidUsage() {
+    let fetcher = UsageFetcher(requestLoader: { _ in Data("\n<!DOCTYPE html><html></html>".utf8) })
+
+    XCTAssertThrowsError(
+      try fetcher.discoverAgents(using: UsageDateContext(serverURL: "https://example.com"))
+    ) { error in
+      guard case UsageFetcher.FetchError.notAgentsviewServer = error else {
+        return XCTFail("Expected an address error, got \(error)")
+      }
+    }
+  }
+
   func testUnsupportedTimezoneFlagFailsWithoutRetryingAnUnscopedCommand() {
     var commands: [[String]] = []
     let fetcher = UsageFetcher(commandRunner: { arguments in
@@ -398,7 +428,8 @@ final class UsageFetcherTests: XCTestCase {
             "totalCost": 12.5,
             "machineBreakdowns": [
               { "machineName": "host-a", "cost": 8.25 },
-              { "machineName": "host-b", "cost": "4.25" }
+              { "machineName": "host-b", "cost": "3.25" },
+              { "machineName": "", "cost": 1 }
             ]
           }
         ]
@@ -409,8 +440,10 @@ final class UsageFetcherTests: XCTestCase {
     let totals = try UsageFetcher.parseDailyTotals(data: data)
 
     let machineBreakdowns = try XCTUnwrap(totals[0].machineBreakdowns)
-    XCTAssertEqual(machineBreakdowns.map(\.machineName), ["host-a", "host-b"])
-    XCTAssertEqual(machineBreakdowns.map(\.cost), [8.25, 4.25])
+    XCTAssertEqual(
+      machineBreakdowns.map { UsageSeriesKey.machine($0.machineName).displayName },
+      ["host-a", "host-b", "No machine"])
+    XCTAssertEqual(machineBreakdowns.map(\.cost), [8.25, 3.25, 1])
   }
 
   func testParseDailyTotalsRejectsPartiallyMalformedMachineBreakdowns() throws {
@@ -422,7 +455,7 @@ final class UsageFetcherTests: XCTestCase {
             "totalCost": 12.5,
             "machineBreakdowns": [
               { "machineName": "host-a", "cost": 8.25 },
-              { "machineName": "", "cost": 1 }
+              { "cost": 1 }
             ]
           }
         ]

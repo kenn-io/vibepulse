@@ -87,6 +87,16 @@ final class DateHelperTests: XCTestCase {
     XCTAssertNil(DateHelper.normalizedDateKey(from: "2026-13-01"))
   }
 
+  func testDateWithoutMidnightStartsAtItsFirstInstant() throws {
+    // Chile's clocks went from 23:59 on September 5 to 01:00 on September 6.
+    let santiago = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
+
+    XCTAssertEqual(DateHelper.normalizedDateKey(from: "2026-09-06", in: santiago), "2026-09-06")
+    XCTAssertEqual(
+      DateHelper.date(fromKey: "2026-09-06", in: santiago),
+      ISO8601DateFormatter().date(from: "2026-09-06T04:00:00Z"))
+  }
+
   func testRepeatedDateConversionsKeepTimezonesAndFormatsIndependent() throws {
     let losAngeles = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
     let tokyo = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
