@@ -157,6 +157,29 @@ final class AppModelRefreshTests: XCTestCase {
   }
 
   @MainActor
+  func testNewCalendarDayReplacesTheOldTotalEvenIfTheRefreshFails() async throws {
+    let store = try UsageStore(path: ":memory:")
+    let fetcher = ScopedUsageFetcher()
+    let model = AppModel(
+      defaults: try makeDefaults(serverURL: "", includeAutomated: true), store: store,
+      serverTokens: MemoryServerTokens(), fetcher: fetcher)
+    await finishRefresh(model)
+    XCTAssertEqual(model.menuTotalText, Formatters.currencyString(100))
+
+    // The displayed 100 now stands for yesterday, and 7 for what is stored for today.
+    try store.replaceDailyTotals(
+      tool: .codex, totals: [DailyTotal(dateKey: UsageDateContext().todayKey, cost: 7)],
+      dateContext: UsageDateContext())
+    fetcher.setFailing(true)
+    NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
+    await waitForMenuTotal(7, model: model)
+    await finishRefresh(model)
+
+    XCTAssertNotNil(model.statusMessage)
+    XCTAssertEqual(model.menuTotalText, Formatters.currencyString(7))
+  }
+
+  @MainActor
   func testConditionalRefreshRunsWhenPreviousRefreshFinishesAfterMidnight() async throws {
     let (model, fetcher, store) = try makeModel()
     await finishRefresh(model)
