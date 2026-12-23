@@ -53,12 +53,21 @@ reset time:
   project to running out almost at once, or when the provider gives no window
   length or reset time.
 
-The limits get the screen height the rest of the menu leaves, up to 300 points,
-and scroll beyond that, so the buttons at the bottom stay on the screen.
-
 Speed is measured at the time of the reading, not the time of display. Once the
 estimated time passes without a new reading, the estimate is dropped. Once a reset
 time passes, the old numbers are no longer shown.
+
+## Showing the limits
+
+The limits sit below the legend, because the dollar total, the selectors, and
+the chart belong together. They get the screen height the rest of the menu
+leaves and scroll beyond that, so the buttons at the bottom stay on the screen.
+
+Each bar shows what is left, with a mark where an even pace would be. A bar that
+ends short of the mark is being used too fast. Orange means the limit is
+projected to run out before it resets, and red means it is used up. The text says
+the same, so nothing depends on color alone. An untouched limit is one line
+without a bar.
 
 ## Refreshing and failures
 

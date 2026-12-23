@@ -3,72 +3,79 @@ import SwiftUI
 
 /// What is left of each subscription, and whether it will last until it resets.
 struct LimitsSectionView: View {
-  // The rest of the menu with a full legend, and room for an update or error message.
-  private static let heightOfOtherContent: CGFloat = 600
-
   @ObservedObject var limits: LimitsModel
+  /// What the rest of the menu needs. The limits scroll if the screen has no room for both.
+  let heightOfOtherContent: CGFloat
   @State private var contentHeight: CGFloat = 0
 
   var body: some View {
     if !limits.enabledProviders.isEmpty {
+      Divider()
       ScrollView(.vertical) {
-        content.background(
-          GeometryReader { geometry in
-            Color.clear.preference(key: LimitsHeightKey.self, value: geometry.size.height)
-          }
-        )
+        content
+          .padding(.trailing, isScrolling ? 6 : 0)
+          .background(
+            GeometryReader { geometry in
+              Color.clear.preference(key: LimitsHeightKey.self, value: geometry.size.height)
+            }
+          )
       }
       .onPreferenceChange(LimitsHeightKey.self) { contentHeight = $0 }
-      .scrollIndicators(contentHeight > maximumHeight ? .visible : .hidden)
+      .scrollIndicators(isScrolling ? .visible : .hidden)
       .frame(height: min(contentHeight, maximumHeight))
     }
   }
 
+  private var isScrolling: Bool { contentHeight > maximumHeight }
+
   private var maximumHeight: CGFloat {
-    let screen = NSScreen.main?.visibleFrame.height ?? 900
-    return min(max(screen - Self.heightOfOtherContent, 100), 300)
+    max((NSScreen.main?.visibleFrame.height ?? 900) - heightOfOtherContent, 100)
   }
 
   private var content: some View {
     // Redraws keep the countdowns moving while the menu is open.
     TimelineView(.everyMinute) { _ in
       let now = Date()
-      VStack(alignment: .leading, spacing: 10) {
-        ForEach(LimitProvider.allCases.filter(limits.enabledProviders.contains)) {
-          providerLimits($0, now: now)
+      let providers = LimitProvider.allCases.filter(limits.enabledProviders.contains)
+      // One grid for all providers, so their bars line up.
+      Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
+        ForEach(providers) { provider in
+          header(provider, now: now)
+            .padding(.top, provider == providers.first ? 0 : 6)
+          if let reading = limits.readings[provider] {
+            ForEach(Array(reading.windows.enumerated()), id: \.offset) { _, window in
+              LimitRow(window: window, asOf: reading.asOf, now: now)
+            }
+          }
+          if let error = limits.errors[provider] {
+            Text(error)
+              .font(.caption)
+              .foregroundColor(.red)
+              .lineLimit(3)
+              .fixedSize(horizontal: false, vertical: true)
+              .help(error)
+          }
         }
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 
-  private func providerLimits(_ provider: LimitProvider, now: Date) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      HStack(alignment: .firstTextBaseline) {
-        Text(provider.displayName)
-          .font(.headline)
-        Spacer()
-        if let reading = limits.readings[provider], let age = LimitText.age(reading.asOf, now: now)
-        {
-          Text(age)
-            .font(.caption)
-            .foregroundColor(.secondary)
-        }
-      }
-      if let reading = limits.readings[provider] {
-        ForEach(Array(reading.windows.enumerated()), id: \.offset) { _, window in
-          LimitRow(window: window, asOf: reading.asOf, now: now)
-        }
-      } else if limits.errors[provider] == nil {
-        Text("Loading…")
+  private func header(_ provider: LimitProvider, now: Date) -> some View {
+    let reading = limits.readings[provider]
+    return HStack(alignment: .firstTextBaseline) {
+      Text(provider.displayName)
+        .font(.subheadline.weight(.semibold))
+        .accessibilityAddTraits(.isHeader)
+      Spacer()
+      if let reading, let age = LimitText.age(reading.asOf, now: now) {
+        Text(age)
           .font(.caption)
           .foregroundColor(.secondary)
-      }
-      if let error = limits.errors[provider] {
-        Text(error)
-          .font(.caption)
-          .foregroundColor(.red)
-          .lineLimit(2)
-          .help(error)
+      } else if reading == nil, limits.errors[provider] == nil {
+        ProgressView()
+          .controlSize(.mini)
+          .accessibilityLabel("Loading")
       }
     }
   }
@@ -88,39 +95,40 @@ private struct LimitRow: View {
 
   var body: some View {
     let forecast = window.forecast(asOf: asOf, now: now)
-    let detail = LimitText.detail(forecast, resetsAt: window.resetsAt, now: now)
 
-    VStack(alignment: .leading, spacing: 2) {
-      HStack(spacing: 8) {
-        Text(window.name)
-          .lineLimit(1)
-          .frame(width: 136, alignment: .leading)
-        if forecast == .resetPassed {
-          Spacer()
-        } else {
-          LimitBar(fraction: window.leftPercent / 100, color: color(forecast))
-          Text(LimitText.left(window.leftPercent))
-            .monospacedDigit()
-            .frame(width: 58, alignment: .trailing)
+    GridRow {
+      Text(window.name)
+        .lineLimit(1)
+      if forecast == .resetPassed {
+        Text("Reset since the last reading")
+          .foregroundColor(.secondary)
+      } else if window.usedPercent <= 0 {
+        Text("Unused")
+          .foregroundColor(.secondary)
+          .frame(maxWidth: .infinity, alignment: .trailing)
+      } else {
+        VStack(alignment: .leading, spacing: 3) {
+          HStack(spacing: 8) {
+            LimitBar(
+              leftFraction: window.leftPercent / 100,
+              evenPaceFraction: window.evenPaceLeftPercent(asOf: asOf).map { $0 / 100 },
+              color: color(forecast))
+            Text(LimitText.left(window.leftPercent))
+              .monospacedDigit()
+              .frame(width: 56, alignment: .trailing)
+          }
+          if let detail = LimitText.detail(forecast, resetsAt: window.resetsAt, now: now) {
+            detail
+              .font(.caption)
+              .monospacedDigit()
+              .fixedSize()
+          }
         }
       }
-      // An untouched limit has nothing to run out of.
-      if let detail, window.usedPercent > 0 || forecast == .resetPassed {
-        Text(detail)
-          .foregroundColor(isWarning(forecast) ? color(forecast) : .secondary)
-          .monospacedDigit()
-      }
     }
-    .font(.caption)
-    .help(window.resetsAt.map { "Resets \(LimitText.exactTime($0))" } ?? "")
+    .font(.subheadline)
+    .help(LimitText.help(window, asOf: asOf, now: now))
     .accessibilityElement(children: .combine)
-  }
-
-  private func isWarning(_ forecast: LimitForecast?) -> Bool {
-    switch forecast {
-    case .usedUp, .runsOut: return true
-    default: return false
-    }
   }
 
   private func color(_ forecast: LimitForecast?) -> Color {
@@ -132,21 +140,36 @@ private struct LimitRow: View {
   }
 }
 
+/// How much is left, with a mark where an even pace would be. A bar that ends short of the mark
+/// is being used too fast.
 private struct LimitBar: View {
-  let fraction: Double
+  let leftFraction: Double
+  let evenPaceFraction: Double?
   let color: Color
+
+  private static let height: CGFloat = 6
+  private static let markWidth: CGFloat = 2
 
   var body: some View {
     GeometryReader { geometry in
+      let width = geometry.size.width
       ZStack(alignment: .leading) {
-        Capsule().fill(Color.primary.opacity(0.12))
-        if fraction > 0 {
+        // An empty bar would make a used-up limit the quietest one.
+        Capsule().fill(leftFraction > 0 ? Color.primary.opacity(0.12) : color.opacity(0.35))
+          .frame(height: Self.height)
+        if leftFraction > 0 {
           Capsule().fill(color)
-            .frame(width: max(geometry.size.width * fraction, geometry.size.height))
+            .frame(width: max(width * leftFraction, Self.height), height: Self.height)
+        }
+        if let evenPaceFraction, leftFraction > 0 {
+          Capsule().fill(Color.primary)
+            .frame(width: Self.markWidth, height: geometry.size.height)
+            .offset(x: (width - Self.markWidth) * evenPaceFraction)
         }
       }
+      .frame(maxHeight: .infinity)
     }
-    .frame(height: 6)
+    .frame(height: Self.height + 4)
     .accessibilityHidden(true)
   }
 }
@@ -159,20 +182,33 @@ enum LimitText {
     return "\(Int(percent + 0.000_001))% left"
   }
 
-  static func detail(_ forecast: LimitForecast?, resetsAt: Date?, now: Date) -> String? {
+  /// The estimate stands out when the limit will not last. The color of the bar only repeats it.
+  static func detail(_ forecast: LimitForecast?, resetsAt: Date?, now: Date) -> Text? {
     let reset = resetsAt.map { countdown(to: $0, now: now) }
+    func quiet(_ text: String) -> Text { Text(text).foregroundColor(.secondary) }
     switch forecast {
     case .usedUp:
-      return ["Used up", reset.map { "resets in \($0)" }].compactMap { $0 }.joined(separator: " · ")
+      return Text("Used up") + quiet(reset.map { " · resets in \($0)" } ?? "")
     case .runsOut(let date):
-      return "Runs out in \(countdown(to: date, now: now)) · resets in \(reset ?? "")"
+      return Text("Runs out in \(countdown(to: date, now: now))")
+        + quiet(reset.map { " · resets in \($0)" } ?? "")
     case .lastsUntilReset:
-      return "Lasts until reset in \(reset ?? "")"
+      return quiet("Lasts until reset in \(reset ?? "")")
     case .resetPassed:
-      return "Reset since the last reading"
+      return nil
     case nil:
-      return reset.map { "Resets in \($0)" }
+      return reset.map { quiet("Resets in \($0)") }
     }
+  }
+
+  static func help(_ window: LimitWindow, asOf: Date, now: Date) -> String {
+    [
+      window.resetsAt.map { "Resets \(exactTime($0, now: now))." },
+      window.usedPercent > 0
+        ? window.evenPaceLeftPercent(asOf: asOf).map {
+          "At an even pace, \(left($0)) (the mark on the bar)."
+        } : nil,
+    ].compactMap { $0 }.joined(separator: " ")
   }
 
   static func countdown(to date: Date, now: Date) -> String {

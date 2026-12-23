@@ -22,7 +22,6 @@ struct MenuContentView: View {
           .font(.caption)
           .foregroundColor(.red)
       }
-      LimitsSectionView(limits: model.limits)
       selectorControls
 
       Text(chartCaption)
@@ -50,6 +49,10 @@ struct MenuContentView: View {
           .lineLimit(4)
           .help(status)
       }
+
+      // Everything but the legend and the limits is about 420 points, or 460 with an update or
+      // error message.
+      LimitsSectionView(limits: model.limits, heightOfOtherContent: 460 + legendHeight)
 
       Divider()
 

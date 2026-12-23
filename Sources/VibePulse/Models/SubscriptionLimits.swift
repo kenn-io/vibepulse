@@ -68,14 +68,24 @@ extension LimitWindow {
   // Early in a window, a few minutes of work would project to running out almost at once.
   private static let minimumElapsedFraction = 0.03
 
+  /// What would be left if the window were used evenly from start to reset. Nil when there is too
+  /// little to go on.
+  func evenPaceLeftPercent(asOf: Date) -> Double? {
+    guard let resetsAt, let duration else { return nil }
+    let remaining = resetsAt.timeIntervalSince(asOf)
+    guard remaining >= 0, duration - remaining >= duration * Self.minimumElapsedFraction else {
+      return nil
+    }
+    return remaining / duration * 100
+  }
+
   /// Assumes the rest of the window is used at its average speed so far. Nil when there is too
   /// little to go on.
   func forecast(asOf: Date, now: Date) -> LimitForecast? {
     if let resetsAt, resetsAt <= now { return .resetPassed }
     if usedPercent >= 100 { return .usedUp }
-    guard let resetsAt, let duration else { return nil }
+    guard let resetsAt, let duration, evenPaceLeftPercent(asOf: asOf) != nil else { return nil }
     let elapsed = duration - resetsAt.timeIntervalSince(asOf)
-    guard elapsed >= duration * Self.minimumElapsedFraction, elapsed <= duration else { return nil }
     guard usedPercent > 0 else { return .lastsUntilReset }
     let runsOutAt = asOf.addingTimeInterval(elapsed * (100 - usedPercent) / usedPercent)
     guard runsOutAt < resetsAt else { return .lastsUntilReset }

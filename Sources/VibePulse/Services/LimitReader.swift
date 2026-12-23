@@ -76,7 +76,10 @@ enum LimitReader {
       answered = true
     }
     guard output.status == 0 else {
-      throw ReadError.failed(UsageFetcher.commandFailureReason(output.combinedText))
+      let reason = UsageFetcher.commandFailureReason(output.combinedText)
+      throw ReadError.failed(
+        reason.replacingOccurrences(
+          of: "error: ", with: "", options: [.caseInsensitive, .anchored]))
     }
     guard answered else { throw ReadError.unreadable(provider) }
   }
