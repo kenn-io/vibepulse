@@ -2,17 +2,34 @@ import SwiftUI
 
 /// What is left of each subscription, and whether it will last until it resets.
 struct LimitsSectionView: View {
+  // Leaves room on a 13-inch laptop screen for the chart, legend, and buttons.
+  private static let maximumHeight: CGFloat = 300
+
   @ObservedObject var limits: LimitsModel
+  @State private var contentHeight: CGFloat = 0
 
   var body: some View {
     if !limits.enabledProviders.isEmpty {
-      // Redraws keep the countdowns moving while the menu is open.
-      TimelineView(.everyMinute) { _ in
-        let now = Date()
-        VStack(alignment: .leading, spacing: 10) {
-          ForEach(LimitProvider.allCases.filter(limits.enabledProviders.contains)) {
-            providerLimits($0, now: now)
+      ScrollView(.vertical) {
+        content.background(
+          GeometryReader { geometry in
+            Color.clear.preference(key: LimitsHeightKey.self, value: geometry.size.height)
           }
+        )
+      }
+      .onPreferenceChange(LimitsHeightKey.self) { contentHeight = $0 }
+      .scrollIndicators(contentHeight > Self.maximumHeight ? .visible : .hidden)
+      .frame(height: min(contentHeight, Self.maximumHeight))
+    }
+  }
+
+  private var content: some View {
+    // Redraws keep the countdowns moving while the menu is open.
+    TimelineView(.everyMinute) { _ in
+      let now = Date()
+      VStack(alignment: .leading, spacing: 10) {
+        ForEach(LimitProvider.allCases.filter(limits.enabledProviders.contains)) {
+          providerLimits($0, now: now)
         }
       }
     }
@@ -48,6 +65,13 @@ struct LimitsSectionView: View {
           .help(error)
       }
     }
+  }
+}
+
+private struct LimitsHeightKey: PreferenceKey {
+  static let defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+    value = max(value, nextValue())
   }
 }
 

@@ -53,6 +53,9 @@ reset time:
   project to running out almost at once, or when the provider gives no window
   length or reset time.
 
+The limits scroll once they are taller than 300 points, so the menu fits a laptop
+screen.
+
 Speed is measured at the time of the reading, not the time of display. Once the
 estimated time passes without a new reading, the estimate is dropped. Once a reset
 time passes, the old numbers are no longer shown.

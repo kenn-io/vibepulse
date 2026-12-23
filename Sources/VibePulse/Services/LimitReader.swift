@@ -48,22 +48,37 @@ enum LimitReader {
     } catch is CommandRunner.TimedOut {
       throw ReadError.timedOut(provider)
     }
-    // Codex can answer and still exit with an error when its input closes.
-    guard
-      output.status == 0 || (provider == .codex && codexAnswer(in: output.standardOutput) != nil)
-    else {
-      throw ReadError.failed(UsageFetcher.commandFailureReason(output.combinedText))
-    }
+    try checkAnswer(output, from: provider)
 
     switch provider {
     case .claude:
-      try checkClaudeAnswer(output.standardOutput)
       return try parseClaudeConfig(Data(contentsOf: claudeConfigURL()))
     case .codex:
       return try parseCodex(output.standardOutput, now: Date())
     case .antigravity:
       return try parseAntigravity(output.standardOutput, now: Date())
     }
+  }
+
+  static func checkAnswer(_ output: CommandRunner.Output, from provider: LimitProvider) throws {
+    let answered: Bool
+    switch provider {
+    case .claude:
+      let turns = claudeTurns(in: output.standardOutput)
+      // Checked first, because a turn that failed was still used.
+      if let turns, turns > 0 { throw ReadError.usedTheModel(.claude) }
+      answered = turns != nil
+    case .codex:
+      // Codex can answer and still exit with an error when its input closes.
+      if codexAnswer(in: output.standardOutput) != nil { return }
+      answered = false
+    case .antigravity:
+      answered = true
+    }
+    guard output.status == 0 else {
+      throw ReadError.failed(UsageFetcher.commandFailureReason(output.combinedText))
+    }
+    guard answered else { throw ReadError.unreadable(provider) }
   }
 
   // MARK: Claude Code
@@ -77,14 +92,16 @@ enum LimitReader {
     return URL(fileURLWithPath: folder).appendingPathComponent(".claude.json")
   }
 
-  static func checkClaudeAnswer(_ data: Data) throws {
-    struct Answer: Decodable {
-      let numTurns: Int
+  /// Nil when the output is not an answer. With verbose output on, the answer is a list of
+  /// messages, and only the result has a turn count.
+  private static func claudeTurns(in output: Data) -> Int? {
+    struct Message: Decodable {
+      let numTurns: Int?
     }
-    guard let answer = try? decoder.decode(Answer.self, from: data) else {
-      throw ReadError.unreadable(.claude)
-    }
-    if answer.numTurns > 0 { throw ReadError.usedTheModel(.claude) }
+    let messages =
+      (try? decoder.decode([Message].self, from: output))
+      ?? (try? decoder.decode(Message.self, from: output)).map { [$0] } ?? []
+    return messages.compactMap(\.numTurns).max()
   }
 
   static func parseClaudeConfig(_ data: Data) throws -> LimitReading {

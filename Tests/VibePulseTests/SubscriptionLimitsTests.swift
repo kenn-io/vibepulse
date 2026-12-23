@@ -96,6 +96,16 @@ final class SubscriptionLimitsTests: XCTestCase {
     }
   }
 
+  func testClaudeAnswerIsRecognizedWithVerboseOutput() {
+    let verbose = #"[{"type":"system"},{"type":"result","num_turns":0}]"#
+    XCTAssertNoThrow(try LimitReader.checkAnswer(claudeOutput(verbose), from: .claude))
+    XCTAssertThrowsError(
+      try LimitReader.checkAnswer(claudeOutput("Usage: 5%"), from: .claude)
+    ) {
+      guard case LimitReader.ReadError.unreadable = $0 else { return XCTFail("\($0)") }
+    }
+  }
+
   func testClaudeLimitsKeepTheTimeTheyWereFetched() throws {
     let reading = try LimitReader.parseClaudeConfig(claudeConfig(cachedFor: "me"))
 
@@ -229,9 +239,10 @@ final class SubscriptionLimitsTests: XCTestCase {
 
   @MainActor
   func testAToolThatSpentATurnIsNotAskedAgain() async throws {
-    let answer = Data(#"{"num_turns":1,"result":"Here is your usage"}"#.utf8)
+    // A turn that failed was still used.
+    let answer = claudeOutput(#"{"num_turns":1,"is_error":true}"#, status: 1)
     let tool = FakeLimitTool([
-      Result { try LimitReader.checkClaudeAnswer(answer) }.map { reading(used: 0) }
+      Result { try LimitReader.checkAnswer(answer, from: .claude) }.map { reading(used: 0) }
     ])
     let model = LimitsModel(defaults: try makeDefaults(), read: tool.read)
     model.setProvider(.claude, enabled: true)
@@ -285,6 +296,10 @@ final class SubscriptionLimitsTests: XCTestCase {
 
   private func reading(used: Double) -> LimitReading {
     LimitReading(windows: [window(used: used, resetsIn: .days(1))], asOf: now)
+  }
+
+  private func claudeOutput(_ text: String, status: Int32 = 0) -> CommandRunner.Output {
+    CommandRunner.Output(status: status, standardOutput: Data(text.utf8), standardError: Data())
   }
 
   private func claudeConfig(cachedFor account: String) -> Data {
