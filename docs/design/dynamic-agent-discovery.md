@@ -2,7 +2,7 @@
 type: Explanation
 title: Dynamic agentsview agent discovery
 description: How VibePulse discovers agents with recent priced usage and imports their data.
-generated: { by: codex/gpt-6-astra, at: "2026-10-13T23:06:31Z" }
+generated: { by: claude-code/claude-opus-5-6, at: "2026-12-23T13:25:47Z" }
 ---
 
 
@@ -31,8 +31,7 @@ not to a list compiled into VibePulse.
   local usage.
 - Showing agents whose calculated 30-day cost is zero.
 - Stopping imports when an agent is disabled in VibePulse's Settings.
-- Deleting stored usage when an agent is disabled or leaves the discovery
-  window.
+- Deleting stored usage when an agent is disabled.
 - Reading agentsview's SQLite database directly or relying on an internal,
   unversioned API.
 - UI for renaming agents or manually entering agent identifiers.
@@ -81,18 +80,21 @@ Each refresh runs in two stages, orchestrated by
    synced once. Reports run with at most two concurrent fetches, then import
    in sorted agent order. Each agent's import is independent — one agent's failure is
    recorded as an error and does not stop the remaining agents from
-   importing. If an older agentsview build rejects `--breakdown` or
-   `--timezone`, `UsageFetcher` retries without the unsupported flag (or
-   surfaces a dedicated "upgrade agentsview" error for timezone).
+   importing. If an older agentsview build rejects `--breakdown` here,
+   `UsageFetcher` retries without it. Discovery has no such fallback, because
+   it reads the breakdown. A rejected `--timezone` surfaces a dedicated
+   "upgrade agentsview" error in both stages.
 
 Disabled state affects presentation only — it never changes which commands
 run, what gets written to SQLite, or what maintenance touches. Turning an
 agent back on immediately reveals everything VibePulse retained while it was
 hidden.
 
-An agent that drops out of the 30-day discovery window stops being imported
-until it qualifies again, but its stored rows and disabled/enabled
-preference are left untouched; if it reappears later, both resume as before.
+When a successful discovery no longer lists an agent, the agent has no priced
+usage in the requested window. VibePulse deletes its stored totals inside that
+window and its samples for today, so usage removed from agentsview also leaves
+the charts. Older totals and the disabled/enabled preference stay, and importing
+resumes if the agent reappears.
 
 ## Preference persistence and migration
 
