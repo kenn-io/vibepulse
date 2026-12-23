@@ -26,6 +26,7 @@ final class SubscriptionLimitsTests: XCTestCase {
     XCTAssertEqual(
       halfUsed.forecast(asOf: now, now: now.addingTimeInterval(.days(1))),
       .runsOut(now.addingTimeInterval(.days(2))))
+    XCTAssertNil(halfUsed.forecast(asOf: now, now: now.addingTimeInterval(.days(3))))
   }
 
   func testForecastSaysNothingWithoutEnoughToGoOn() {
@@ -77,6 +78,15 @@ final class SubscriptionLimitsTests: XCTestCase {
           resetsAt: Date(timeIntervalSince1970: 1_800_086_400)),
         LimitWindow(name: "Spark 1-day", usedPercent: 1, duration: 86_400, resetsAt: nil),
       ])
+  }
+
+  func testAbsurdCodexNumbersDoNotCrash() throws {
+    let output =
+      #"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":5,"windowDurationMins":1e20,"resetsAt":1e300}}}}"#
+    let window = try XCTUnwrap(LimitReader.parseCodex(Data(output.utf8), now: now).windows.first)
+
+    XCTAssertEqual(window.name, "Limit")
+    XCTAssertEqual(LimitText.countdown(to: try XCTUnwrap(window.resetsAt), now: now), "999d")
   }
 
   func testCodexReasonIsShownWhenItRefuses() {
@@ -189,6 +199,35 @@ final class SubscriptionLimitsTests: XCTestCase {
   }
 
   @MainActor
+  func testNumbersAreForgottenWhenTheAccountHasNoLimits() async throws {
+    let tool = FakeLimitTool([
+      .success(reading(used: 10)), .failure(LimitReader.ReadError.noLimits(.claude)),
+    ])
+    let model = LimitsModel(defaults: try makeDefaults(), read: tool.read)
+    model.setProvider(.claude, enabled: true)
+    await settled(model) { $0.readings[.claude] != nil }
+
+    model.refresh(now: Date().addingTimeInterval(120))
+    await settled(model) { $0.errors[.claude] != nil }
+
+    XCTAssertNil(model.readings[.claude])
+  }
+
+  @MainActor
+  func testAFailingToolIsAskedAtMostOnceAMinute() async throws {
+    let tool = FakeLimitTool([])
+    let model = LimitsModel(defaults: try makeDefaults(), read: tool.read)
+    model.setProvider(.claude, enabled: true)
+    await settled(model) { $0.errors[.claude] != nil }
+
+    model.refresh()
+    model.setProvider(.codex, enabled: true)
+    await settled(model) { $0.errors[.codex] != nil }
+
+    XCTAssertEqual(tool.asked, [.claude, .codex])
+  }
+
+  @MainActor
   func testAToolThatSpentATurnIsNotAskedAgain() async throws {
     let answer = Data(#"{"num_turns":1,"result":"Here is your usage"}"#.utf8)
     let tool = FakeLimitTool([
@@ -198,6 +237,7 @@ final class SubscriptionLimitsTests: XCTestCase {
     model.setProvider(.claude, enabled: true)
     await settled(model) { $0.errors[.claude] != nil }
 
+    model.refresh(now: Date().addingTimeInterval(120))
     model.setProvider(.codex, enabled: true)
     await settled(model) { $0.errors[.codex] != nil }
 

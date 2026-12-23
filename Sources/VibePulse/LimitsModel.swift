@@ -6,7 +6,7 @@ final class LimitsModel: ObservableObject {
   typealias Read = @Sendable (LimitProvider, RefreshCancellation) throws -> LimitReading
 
   @Published private(set) var enabledProviders: Set<LimitProvider>
-  /// The last good readings. A failed read keeps the old one, which shows its age.
+  /// The last good readings. A failed read keeps the old one unless the account changed.
   @Published private(set) var readings: [LimitProvider: LimitReading] = [:]
   @Published private(set) var errors: [LimitProvider: String] = [:]
 
@@ -17,7 +17,7 @@ final class LimitsModel: ObservableObject {
   private let defaults: UserDefaults
   private let read: Read
   private var inFlight: [LimitProvider: RefreshCancellation] = [:]
-  private var lastRead: [LimitProvider: Date] = [:]
+  private var lastAttempt: [LimitProvider: Date] = [:]
   // Asking these again would use up some of the limit.
   private var costlyProviders: Set<LimitProvider> = []
 
@@ -40,7 +40,7 @@ final class LimitsModel: ObservableObject {
       inFlight.removeValue(forKey: provider)?.cancel()
       readings[provider] = nil
       errors[provider] = nil
-      lastRead[provider] = nil
+      lastAttempt[provider] = nil
       costlyProviders.remove(provider)
     }
     defaults.set(enabledProviders.map(\.rawValue).sorted(), forKey: Self.enabledKey)
@@ -50,25 +50,26 @@ final class LimitsModel: ObservableObject {
   func refresh(now: Date = Date()) {
     for provider in enabledProviders
     where inFlight[provider] == nil && !costlyProviders.contains(provider) {
-      if let last = lastRead[provider], last <= now,
+      if let last = lastAttempt[provider], last <= now,
         now.timeIntervalSince(last) < Self.minimumSecondsBetweenReads
       {
         continue
       }
       let cancellation = RefreshCancellation()
       inFlight[provider] = cancellation
+      lastAttempt[provider] = now
       Task { [weak self, read] in
         let result = await Task.detached(priority: .utility) {
           Result { try read(provider, cancellation) }
         }.value
-        self?.finish(provider, cancellation: cancellation, result: result, startedAt: now)
+        self?.finish(provider, cancellation: cancellation, result: result)
       }
     }
   }
 
   private func finish(
     _ provider: LimitProvider, cancellation: RefreshCancellation,
-    result: Result<LimitReading, Error>, startedAt: Date
+    result: Result<LimitReading, Error>
   ) {
     // The provider was turned off, and maybe on again, while this ran.
     guard inFlight[provider] === cancellation else { return }
@@ -77,10 +78,14 @@ final class LimitsModel: ObservableObject {
     case .success(let reading):
       readings[provider] = reading
       errors[provider] = nil
-      lastRead[provider] = startedAt
     case .failure(let error):
       errors[provider] = error.localizedDescription
-      if case LimitReader.ReadError.usedTheModel = error { costlyProviders.insert(provider) }
+      switch error {
+      case LimitReader.ReadError.usedTheModel: costlyProviders.insert(provider)
+      // The account changed or was signed out, so the old numbers may belong to another one.
+      case LimitReader.ReadError.noLimits: readings[provider] = nil
+      default: break
+      }
     }
   }
 }

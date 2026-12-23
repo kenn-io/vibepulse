@@ -38,7 +38,7 @@ struct LimitWindow: Identifiable, Equatable, Sendable {
   /// `scope` names the models a limit covers when it does not cover all of them.
   static func name(scope: String? = nil, duration: TimeInterval?) -> String {
     let length: String?
-    switch duration.map({ Int($0 / 60) }) {
+    switch duration.flatMap({ Int(exactly: ($0 / 60).rounded()) }) {
     case nil: length = nil
     case 7 * 24 * 60: length = "Weekly"
     case let minutes? where minutes % (24 * 60) == 0: length = "\(minutes / (24 * 60))-day"
@@ -78,6 +78,8 @@ extension LimitWindow {
     guard elapsed >= duration * Self.minimumElapsedFraction, elapsed <= duration else { return nil }
     guard usedPercent > 0 else { return .lastsUntilReset }
     let runsOutAt = asOf.addingTimeInterval(elapsed * (100 - usedPercent) / usedPercent)
-    return runsOutAt < resetsAt ? .runsOut(runsOutAt) : .lastsUntilReset
+    guard runsOutAt < resetsAt else { return .lastsUntilReset }
+    // Only a new reading can tell whether an old estimate came true.
+    return runsOutAt > now ? .runsOut(runsOutAt) : nil
   }
 }

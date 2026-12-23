@@ -146,7 +146,8 @@ enum LimitText {
   }
 
   static func countdown(to date: Date, now: Date) -> String {
-    let minutes = Int(date.timeIntervalSince(now) / 60)
+    // Dates come from outside, and converting an absurd one to an integer would crash.
+    let minutes = Int(min(max(date.timeIntervalSince(now), 0), .days(999)) / 60)
     let (days, hours) = (minutes / 1440, minutes / 60 % 24)
     if days > 0 { return hours > 0 ? "\(days)d \(hours)h" : "\(days)d" }
     if hours > 0 { return minutes % 60 > 0 ? "\(hours)h \(minutes % 60)m" : "\(hours)h" }

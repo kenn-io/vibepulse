@@ -53,16 +53,19 @@ reset time:
   project to running out almost at once, or when the provider gives no window
   length or reset time.
 
-Speed is measured at the time of the reading, not the time of display. Once a
-reset time passes, the old numbers are no longer shown.
+Speed is measured at the time of the reading, not the time of display. Once the
+estimated time passes without a new reading, the estimate is dropped. Once a reset
+time passes, the old numbers are no longer shown.
 
 ## Refreshing and failures
 
 `LimitsModel` is separate from the spend refresh and reads each provider on its
 own, so a slow or failing one affects nothing else. Limits refresh whenever spend
-does, including when the menu opens, but at most once a minute per provider.
+does, including when the menu opens, but each provider is asked at most once a minute, whether or not it answered.
 
-A failed read keeps the last numbers and shows the reason under them. Numbers
+A failed read keeps the last numbers and shows the reason under them. The
+exception is an account that reports no limits, because the numbers may belong to
+the account used before it. Numbers
 older than 10 minutes show the time they were read. Turning a provider off stops
 its command and forgets its numbers. Readings are kept in memory only, because a
 new one takes a second or two after launch.
