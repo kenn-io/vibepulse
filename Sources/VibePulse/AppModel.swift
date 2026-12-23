@@ -109,7 +109,8 @@ final class AppModel: ObservableObject {
   private var lastYearRefresh: UsageDateContext?
   private var pendingRefresh: (now: Date, refreshHistory: Bool)?
   private var sourceNeedsInvalidation = false
-  private var sourceChangeRefresh: Task<Void, Never>?
+  private var sourceEditPause: Task<Void, Never>?
+  private let typingPause: @Sendable () async -> Void
   private var refreshCancellation = RefreshCancellation()
   private let fetcher: UsageFetching
   private var isFetchingMachineLabels = false
@@ -119,9 +120,13 @@ final class AppModel: ObservableObject {
     store suppliedStore: UsageStore? = nil,
     nonAutomatedStore suppliedNonAutomatedStore: UsageStore? = nil,
     serverTokens: ServerTokenStoring = KeychainServerTokens(),
-    fetcher: UsageFetching = UsageFetcher()
+    fetcher: UsageFetching = UsageFetcher(),
+    typingPause: @escaping @Sendable () async -> Void = {
+      try? await Task.sleep(nanoseconds: 1_000_000_000)
+    }
   ) {
     self.defaults = defaults
+    self.typingPause = typingPause
     self.serverTokens = serverTokens
     self.fetcher = fetcher
     sourceNeedsInvalidation = defaults.bool(forKey: DefaultsKey.sourceNeedsInvalidation)
@@ -248,7 +253,9 @@ final class AppModel: ObservableObject {
     guard !isRefreshing else { return }
     isRefreshing = true
     Task {
-      while let request = pendingRefresh {
+      while pendingRefresh != nil {
+        await waitForSourceEdits()
+        guard let request = pendingRefresh else { break }
         pendingRefresh = nil
         await refreshUsage(now: request.now, refreshHistory: request.refreshHistory)
       }
@@ -262,16 +269,16 @@ final class AppModel: ObservableObject {
     defaults.set(true, forKey: DefaultsKey.sourceNeedsInvalidation)
     clearPublishedUsage()
     refreshCancellation.cancel()
-    sourceChangeRefresh?.cancel()
-    if isRefreshing {
-      refreshNow(refreshHistory: false)
-      return
-    }
-    // Settings change on every keystroke. Refresh once typing pauses.
-    sourceChangeRefresh = Task { [weak self] in
-      try? await Task.sleep(nanoseconds: 1_000_000_000)
-      guard !Task.isCancelled else { return }
-      self?.refreshNow(refreshHistory: false)
+    sourceEditPause?.cancel()
+    sourceEditPause = Task { [typingPause] in await typingPause() }
+    refreshNow(refreshHistory: false)
+  }
+
+  /// Settings change on every keystroke, so a refresh waits until typing pauses.
+  private func waitForSourceEdits() async {
+    while let pause = sourceEditPause {
+      await pause.value
+      if sourceEditPause == pause { sourceEditPause = nil }
     }
   }
 
@@ -305,7 +312,6 @@ final class AppModel: ObservableObject {
 
   private func refreshUsage(now: Date, refreshHistory: Bool) async {
     statusMessage = nil
-    sourceChangeRefresh?.cancel()
     refreshCancellation = RefreshCancellation()
     let sourceGeneration = sourceConfigurationGeneration
     let includeYear =

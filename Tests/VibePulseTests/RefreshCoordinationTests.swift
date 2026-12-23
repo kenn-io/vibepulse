@@ -127,6 +127,31 @@ final class RefreshCoordinationTests: XCTestCase {
   }
 
   @MainActor
+  func testRefreshWaitsUntilASourceEditIsComplete() async throws {
+    let requestedPartialPath = expectation(description: "partial path requested")
+    requestedPartialPath.isInverted = true
+    let (typing, _) = AsyncStream<Void>.makeStream()
+    let fetcher = CoordinatedUsageFetcher { context, _ in
+      if context.agentsviewPath == "/example/agents" { requestedPartialPath.fulfill() }
+      return false
+    }
+    let model = try makeModel(
+      fetcher: fetcher,
+      typingPause: {
+        // Ends only when the next edit cancels this pause.
+        for await _ in typing {}
+      })
+    await finishRefresh(model)
+
+    model.agentsviewPath = "/example/agents"
+    await fulfillment(of: [requestedPartialPath], timeout: 0.2)
+    model.agentsviewPath = "/example/agentsview"
+    await finishRefresh(model)
+
+    XCTAssertEqual(fetcher.reportContexts.map(\.agentsviewPath), ["", "/example/agentsview"])
+  }
+
+  @MainActor
   func testRestoringSourceDuringRefreshStillDiscardsObsoleteResult() async throws {
     let blocked = expectation(description: "old report blocked")
     let fetcher = CoordinatedUsageFetcher(blocked: blocked) { _, count in count == 2 }
@@ -209,13 +234,15 @@ final class RefreshCoordinationTests: XCTestCase {
     let store = try UsageStore(path: ":memory:")
     let fetcher = CoordinatedUsageFetcher(failingServerURL: "https://other.example")
     let model = AppModel(
-      defaults: defaults, store: store, serverTokens: MemoryServerTokens(), fetcher: fetcher)
+      defaults: defaults, store: store, serverTokens: MemoryServerTokens(), fetcher: fetcher,
+      typingPause: {})
     await finishRefresh(model)
     XCTAssertEqual(model.toolTotals.first?.totalCost, 1)
     model.agentsviewServerURL = "https://other.example"
 
     let reopened = AppModel(
-      defaults: defaults, store: store, serverTokens: MemoryServerTokens(), fetcher: fetcher)
+      defaults: defaults, store: store, serverTokens: MemoryServerTokens(), fetcher: fetcher,
+      typingPause: {})
     XCTAssertTrue(reopened.toolTotals.isEmpty)
     await finishRefresh(reopened)
     XCTAssertTrue(reopened.cumulativeSeries.isEmpty)
@@ -225,7 +252,8 @@ final class RefreshCoordinationTests: XCTestCase {
 
   @MainActor
   private func makeModel(
-    fetcher: UsageFetching, serverURL: String = "", includeAutomated: Bool = true
+    fetcher: UsageFetching, serverURL: String = "", includeAutomated: Bool = true,
+    typingPause: @escaping @Sendable () async -> Void = {}
   ) throws -> AppModel {
     let suite = "VibePulseTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -238,7 +266,7 @@ final class RefreshCoordinationTests: XCTestCase {
     return AppModel(
       defaults: defaults, store: try UsageStore(path: ":memory:"),
       nonAutomatedStore: try UsageStore(path: ":memory:"), serverTokens: MemoryServerTokens(),
-      fetcher: fetcher)
+      fetcher: fetcher, typingPause: typingPause)
   }
 
   @MainActor

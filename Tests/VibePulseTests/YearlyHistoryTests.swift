@@ -332,7 +332,7 @@ final class YearlyHistoryTests: XCTestCase {
     let fetcher = HistoryUsageFetcher()
     let model = AppModel(
       defaults: defaults, store: try UsageStore(path: ":memory:"),
-      serverTokens: MemoryServerTokens(), fetcher: fetcher)
+      serverTokens: MemoryServerTokens(), fetcher: fetcher, typingPause: {})
     return (model, fetcher)
   }
 
