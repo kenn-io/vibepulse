@@ -14,10 +14,8 @@ Where input comes from:
 - The agentsview path and server URL are user settings. A configured path must be an executable
   file; it is never run through a shell. Without one, the app searches the mise shim directory,
   ~/.local/bin and the usual system paths.
-- This repository holds no release credentials. Releases are normally published outside it;
-  scripts/release_local.sh uses the releaser's Keychain. The Sparkle public
-  key (SUPublicEDKey in scripts/build_dmg.sh) is public by design; do not flag it as a committed
-  secret.
+- This repository holds no release credentials or release scripts. Releases are built, signed,
+  notarized, and published outside it.
 
 Invariants to check (docs/design/dynamic-agent-discovery.md):
 - Agents are discovered from agentsview output, not a compiled list. The curated display-name
@@ -41,13 +39,7 @@ Invariants to check (docs/design/dynamic-agent-discovery.md):
 - UsageStore.migrate() upgrades existing user databases in place (CREATE TABLE IF NOT EXISTS,
   ADD COLUMN, PRAGMA user_version). Schema changes must keep that upgrade path.
 
-Local release script (docs/design/sparkle-auto-updates.md, scripts/release_local.sh):
-- It creates a draft release with the DMG, attaches the signed appcast, then publishes. Flag any reordering that lets `releases/latest` point at a
-  release missing the DMG or appcast.
-- scripts/build_dmg.sh embeds Sparkle, rewrites and verifies the rpath, then signs nested
-  components inside-out without `--deep`. `--deep` is used only for the final verification.
-- Release-notes rendering falls back to raw markdown and then a fixed string on purpose; it never
-  blocks a release.
+Updates (docs/design/sparkle-auto-updates.md):
 - `swift run` builds have no Info.plist, so the updater is intentionally unavailable there.
 - The single-item appcast limits key rotation; the design doc records this and defers a
   multi-item feed. Do not report it as a new defect.

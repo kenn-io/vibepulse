@@ -120,14 +120,6 @@ Select **1 Year** to import older history and show monthly totals. The first loa
 swift run
 ```
 
-## Build a DMG
-
-```bash
-scripts/build_dmg.sh v0.1.0
-```
-
-The DMG will be created in `dist/`.
-
 ## License
 
 [MIT](LICENSE)
