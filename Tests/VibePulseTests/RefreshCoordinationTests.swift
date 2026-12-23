@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import XCTest
+import os
 
 @testable import VibePulse
 
@@ -128,24 +129,33 @@ final class RefreshCoordinationTests: XCTestCase {
 
   @MainActor
   func testRefreshWaitsUntilASourceEditIsComplete() async throws {
-    let requestedPartialPath = expectation(description: "partial path requested")
-    requestedPartialPath.isInverted = true
-    let (typing, _) = AsyncStream<Void>.makeStream()
+    let startedTyping = expectation(description: "first pause started")
+    let requestedTooEarly = expectation(description: "new source requested while typing")
+    requestedTooEarly.isInverted = true
     let fetcher = CoordinatedUsageFetcher { context, _ in
-      if context.agentsviewPath == "/example/agents" { requestedPartialPath.fulfill() }
+      if !context.agentsviewPath.isEmpty { requestedTooEarly.fulfill() }
       return false
     }
+    // Each edit gets its own pause. The next edit cancels the first; the test ends the second.
+    let pauses = [AsyncStream<Void>.makeStream(), AsyncStream<Void>.makeStream()]
+    let edits = OSAllocatedUnfairLock(initialState: 0)
     let model = try makeModel(
       fetcher: fetcher,
       typingPause: {
-        // Ends only when the next edit cancels this pause.
-        for await _ in typing {}
+        let edit = edits.withLock { count in
+          defer { count += 1 }
+          return count
+        }
+        if edit == 0 { startedTyping.fulfill() }
+        for await _ in pauses[edit].stream {}
       })
     await finishRefresh(model)
 
     model.agentsviewPath = "/example/agents"
-    await fulfillment(of: [requestedPartialPath], timeout: 0.2)
+    await fulfillment(of: [startedTyping], timeout: 3)
     model.agentsviewPath = "/example/agentsview"
+    await fulfillment(of: [requestedTooEarly], timeout: 0.2)
+    pauses[1].continuation.finish()
     await finishRefresh(model)
 
     XCTAssertEqual(fetcher.reportContexts.map(\.agentsviewPath), ["", "/example/agentsview"])
