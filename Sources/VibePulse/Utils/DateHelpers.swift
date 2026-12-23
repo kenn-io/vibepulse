@@ -9,11 +9,11 @@ struct UsageDateContext: Sendable {
   let startOfToday: Date
   let startOfNextDay: Date
   let includeAutomated: Bool
+  let cancellation: RefreshCancellation?
   // Captured once per refresh so every request in it reaches the same backend.
   let serverURL: String
   let serverToken: String
   let agentsviewPath: String
-  let cancellation: RefreshCancellation?
   let includesYear: Bool
   let yearStart: Date
   let yearEnd: Date
