@@ -1,9 +1,10 @@
+import AppKit
 import SwiftUI
 
 /// What is left of each subscription, and whether it will last until it resets.
 struct LimitsSectionView: View {
-  // Leaves room on a 13-inch laptop screen for the chart, legend, and buttons.
-  private static let maximumHeight: CGFloat = 300
+  // The rest of the menu with a full legend, and room for an update or error message.
+  private static let heightOfOtherContent: CGFloat = 600
 
   @ObservedObject var limits: LimitsModel
   @State private var contentHeight: CGFloat = 0
@@ -18,9 +19,14 @@ struct LimitsSectionView: View {
         )
       }
       .onPreferenceChange(LimitsHeightKey.self) { contentHeight = $0 }
-      .scrollIndicators(contentHeight > Self.maximumHeight ? .visible : .hidden)
-      .frame(height: min(contentHeight, Self.maximumHeight))
+      .scrollIndicators(contentHeight > maximumHeight ? .visible : .hidden)
+      .frame(height: min(contentHeight, maximumHeight))
     }
+  }
+
+  private var maximumHeight: CGFloat {
+    let screen = NSScreen.main?.visibleFrame.height ?? 900
+    return min(max(screen - Self.heightOfOtherContent, 100), 300)
   }
 
   private var content: some View {
