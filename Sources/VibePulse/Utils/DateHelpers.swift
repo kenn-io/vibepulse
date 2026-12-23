@@ -77,7 +77,10 @@ enum DateHelper {
   }
 
   static func date(fromKey key: String, in timeZone: TimeZone) -> Date? {
-    makeDateFormatter(format: "yyyy-MM-dd", timeZone: timeZone).date(from: key)
+    guard let noon = noon(of: key, format: "yyyy-MM-dd", timeZone: timeZone) else { return nil }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    return calendar.startOfDay(for: noon)
   }
 
   static func normalizedDateKey(from raw: String) -> String? {
@@ -88,7 +91,7 @@ enum DateHelper {
     let canonicalFormatter = makeDateFormatter(
       format: "yyyy-MM-dd",
       timeZone: timeZone)
-    if let date = canonicalFormatter.date(from: raw) {
+    if let date = noon(of: raw, format: "yyyy-MM-dd", timeZone: timeZone) {
       return canonicalFormatter.string(from: date)
     }
 
@@ -101,8 +104,7 @@ enum DateHelper {
       "yyyy.MM.dd",
     ]
     for format in formats {
-      let formatter = makeDateFormatter(format: format, timeZone: timeZone)
-      if let date = formatter.date(from: raw) {
+      if let date = noon(of: raw, format: format, timeZone: timeZone) {
         return canonicalFormatter.string(from: date)
       }
     }
@@ -119,6 +121,12 @@ enum DateHelper {
     let base = calendar.startOfDay(for: Date())
     let target = calendar.date(byAdding: .day, value: -days, to: base) ?? base
     return dateKey(for: target)
+  }
+
+  // Some time zones skip midnight when daylight saving starts, so a date alone, which
+  // means midnight, can fail to parse.
+  private static func noon(of raw: String, format: String, timeZone: TimeZone) -> Date? {
+    makeDateFormatter(format: format + " HH", timeZone: timeZone).date(from: raw + " 12")
   }
 
   private static func makeDateFormatter(

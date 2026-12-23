@@ -85,8 +85,10 @@ struct UsageSeriesKey: Hashable, Identifiable {
     switch kind {
     case .agent:
       return tool?.displayName ?? value
-    case .model, .machine:
+    case .model:
       return value
+    case .machine:
+      return value.isEmpty ? "No machine" : value
     }
   }
 

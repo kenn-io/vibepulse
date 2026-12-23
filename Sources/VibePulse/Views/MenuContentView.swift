@@ -41,6 +41,8 @@ struct MenuContentView: View {
         Text(status)
           .font(.caption)
           .foregroundColor(.red)
+          .lineLimit(4)
+          .help(status)
       }
 
       Divider()
