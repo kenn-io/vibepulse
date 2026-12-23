@@ -250,6 +250,10 @@ final class UsageFetcherTests: XCTestCase {
         progress + #"{"error":"usage","message":"unknown flag: --since","hint":"run --help"}"#,
         "unknown flag: --since"
       ),
+      (
+        "Error: unknown flag: --breakdown\nUsage:\n  agentsview usage daily [flags]\n",
+        "Error: unknown flag: --breakdown"
+      ),
       ("", "Usage command failed."),
     ] {
       XCTAssertEqual(

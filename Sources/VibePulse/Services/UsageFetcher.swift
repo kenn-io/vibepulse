@@ -172,13 +172,15 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       .first { !$0.isEmpty }
   }
 
-  /// Failed commands can print hundreds of progress lines before the error itself.
+  /// Failed commands can print hundreds of progress lines before the error itself, and older
+  /// agentsview versions print usage help after it.
   static func commandFailureReason(_ output: String) -> String {
     let lines = output.split(whereSeparator: \.isNewline)
       .map { $0.trimmingCharacters(in: .whitespaces) }
       .filter { !$0.isEmpty }
       .reversed()
     return lines.lazy.compactMap { errorReason(inJSON: Data($0.utf8)) }.first
+      ?? lines.first { $0.lowercased().hasPrefix("error:") }
       ?? lines.first ?? "Usage command failed."
   }
 
