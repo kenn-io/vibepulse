@@ -39,7 +39,7 @@ struct SettingsView: View {
         }
 
         helperText(
-          "Agents with priced usage in the past 30 days are discovered through agentsview. "
+          "Agents with priced usage in the \(discoveryPeriod) are discovered through agentsview. "
             + "Turning one off hides it without stopping imports or deleting history."
         )
 
@@ -51,7 +51,7 @@ struct SettingsView: View {
               helperText("Discovering local agents…")
             }
           } else {
-            helperText("No agents with priced usage were found in the past 30 days.")
+            helperText("No agents with priced usage were found in the \(discoveryPeriod).")
           }
         } else {
           LazyVGrid(
@@ -69,6 +69,10 @@ struct SettingsView: View {
         }
       }
     }
+  }
+
+  private var discoveryPeriod: String {
+    model.chartMode == .oneYear ? "past 12 months" : "past 30 days"
   }
 
   private var startupSection: some View {
@@ -190,7 +194,7 @@ struct SettingsView: View {
             .disabled(model.isMaintaining)
 
             if let lastRun = model.lastMaintenanceAt {
-              helperText("Last run \(lastRun.formatted(date: .omitted, time: .shortened))")
+              helperText("Last run \(lastRunText(lastRun))")
             }
           }
 
@@ -200,6 +204,11 @@ struct SettingsView: View {
         }
       }
     }
+  }
+
+  private func lastRunText(_ date: Date) -> String {
+    let isToday = Calendar.current.isDateInToday(date)
+    return date.formatted(date: isToday ? .omitted : .abbreviated, time: .shortened)
   }
 
   private var aboutSection: some View {
