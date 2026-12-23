@@ -18,8 +18,11 @@ SIGN_IDENTITY="${SIGN_IDENTITY:-}"
 rm -rf "$DIST_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
-swift build -c release --package-path "$ROOT_DIR"
-cp "$BUILD_DIR/release/$APP_NAME" "$APP_DIR/Contents/MacOS/$APP_NAME"
+SWIFT_BUILD=(swift build -c release --arch arm64 --arch x86_64
+  --package-path "$ROOT_DIR")
+"${SWIFT_BUILD[@]}"
+BIN_DIR="$("${SWIFT_BUILD[@]}" --show-bin-path)"
+cp "$BIN_DIR/$APP_NAME" "$APP_DIR/Contents/MacOS/$APP_NAME"
 if [ -f "$APP_ICON" ]; then
   cp "$APP_ICON" "$APP_DIR/Contents/Resources/$APP_NAME.icns"
 else
@@ -51,7 +54,7 @@ cp -R "$SPARKLE_FW" "$APP_DIR/Contents/Frameworks/Sparkle.framework"
 # --- Rewrite rpath so dyld finds Sparkle in the bundle ---
 BINARY="$APP_DIR/Contents/MacOS/$APP_NAME"
 SPARKLE_OLD_NAME=$(otool -L "$BINARY" \
-  | grep Sparkle | awk '{print $1}')
+  | grep Sparkle | awk '{print $1}' | sort -u) # one line per architecture
 if [ -z "$SPARKLE_OLD_NAME" ]; then
   echo "Error: Sparkle not found in otool -L output for $BINARY"
   exit 1
@@ -103,6 +106,13 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <string>13.0</string>
   <key>LSUIElement</key>
   <true/>
+  <!-- Anonymous HTTP agentsview servers are supported. UsageFetcher refuses to send
+       a token over HTTP to another computer. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoads</key>
+    <true/>
+  </dict>
   <key>SUFeedURL</key>
   <string>https://github.com/kenn-io/vibepulse/releases/latest/download/appcast.xml</string>
   <key>SUPublicEDKey</key>
