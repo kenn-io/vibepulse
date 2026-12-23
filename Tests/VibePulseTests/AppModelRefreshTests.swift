@@ -133,6 +133,81 @@ final class AppModelRefreshTests: XCTestCase {
   }
 
   @MainActor
+  func testSourceChangeRefreshesWithoutTheTimerOrMenu() async throws {
+    let (model, _, _) = try makeModel()
+    await finishRefresh(model)
+
+    model.agentsviewPath = "/example/agentsview"
+    XCTAssertTrue(model.toolTotals.isEmpty)
+    await waitForMenuTotal(2, model: model)
+  }
+
+  @MainActor
+  func testRewritingTheSameSourceKeepsTodaysSamples() async throws {
+    let (model, fetcher, _) = try makeModel()
+    await finishRefresh(model)
+    model.agentsviewServerURL = "https://example.com"
+    model.agentsviewPath = "/example/agentsview"
+    model.refreshNow()
+    await finishRefresh(model)
+    let requests = fetcher.requestCount
+
+    model.agentsviewServerURL = " https://example.com/ "
+    model.agentsviewPath = "/example/agentsview "
+    XCTAssertFalse(model.cumulativeSeries.isEmpty)
+    model.refreshNow()
+    await finishRefresh(model)
+    XCTAssertEqual(fetcher.requestCount, requests + 2)
+    XCTAssertEqual(model.cumulativeSeries.count, 2)
+  }
+
+  @MainActor
+  func testChangingThePathStopsAHungCommand() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let started = directory.appendingPathComponent("started")
+    XCTAssertEqual(mkfifo(started.path, 0o600), 0)
+    func makeCommand(_ name: String, _ script: String) throws -> String {
+      let url = directory.appendingPathComponent(name)
+      try Data("#!/bin/sh\n\(script)\n".utf8).write(to: url)
+      try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+      return url.path
+    }
+    let today = UsageDateContext().todayKey
+    let hung = try makeCommand("hung", "echo $$ > '\(started.path)'; exec sleep 1000")
+    let working = try makeCommand(
+      "working",
+      """
+      echo '{"daily":[{"date":"\(today)","totalCost":7,\
+      "agentBreakdowns":[{"agent":"codex","cost":7}]}]}'
+      """)
+    let defaults = try makeDefaults(serverURL: "", includeAutomated: true)
+    defaults.set(hung, forKey: "agentsviewPath")
+    let model = AppModel(
+      defaults: defaults, store: try UsageStore(path: ":memory:"),
+      serverTokens: MemoryServerTokens(), fetcher: UsageFetcher(), typingPause: {})
+    // Reading the pipe returns once the hung command has written its process ID.
+    let output = try await Task.detached {
+      try FileHandle(forReadingFrom: started).readToEnd()
+    }.value
+    let processID = try XCTUnwrap(
+      output.flatMap { String(data: $0, encoding: .utf8) }
+        .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) })
+    let exited = expectation(description: "hung command exited")
+    let exitSource = DispatchSource.makeProcessSource(identifier: processID, eventMask: .exit)
+    exitSource.setEventHandler { exited.fulfill() }
+    exitSource.resume()
+
+    model.agentsviewPath = working
+    await waitForMenuTotal(7, model: model)
+    await fulfillment(of: [exited], timeout: 3)
+    exitSource.cancel()
+    await finishRefresh(model)
+    XCTAssertNil(model.statusMessage)
+  }
+
+  @MainActor
   func testConditionalRefreshRunsOnNewDayBeforeIntervalExpires() async throws {
     let (model, fetcher, _) = try makeModel()
     await finishRefresh(model)
@@ -230,7 +305,7 @@ final class AppModelRefreshTests: XCTestCase {
     let excludedStore = try UsageStore(path: ":memory:")
     let model = AppModel(
       defaults: defaults, store: store, nonAutomatedStore: excludedStore,
-      serverTokens: MemoryServerTokens(), fetcher: AutomatedUsageFetcher())
+      serverTokens: MemoryServerTokens(), fetcher: AutomatedUsageFetcher(), typingPause: {})
     await finishRefresh(model)
     XCTAssertTrue(model.includeAutomatedSessions)
     XCTAssertEqual(store.dailyTotal(for: UsageDateContext().todayKey, tool: .codex), 100)
@@ -248,7 +323,7 @@ final class AppModelRefreshTests: XCTestCase {
 
     let reopened = AppModel(
       defaults: defaults, store: store, nonAutomatedStore: excludedStore,
-      serverTokens: MemoryServerTokens(), fetcher: AutomatedUsageFetcher())
+      serverTokens: MemoryServerTokens(), fetcher: AutomatedUsageFetcher(), typingPause: {})
     await finishRefresh(reopened)
     XCTAssertFalse(reopened.includeAutomatedSessions)
     XCTAssertEqual(reopened.menuTotalText, Formatters.currencyString(10))
@@ -274,7 +349,8 @@ final class AppModelRefreshTests: XCTestCase {
     defer { fetcher.resume.signal() }
     let model = AppModel(
       defaults: defaults, store: combined,
-      nonAutomatedStore: excluded, serverTokens: MemoryServerTokens(), fetcher: fetcher)
+      nonAutomatedStore: excluded, serverTokens: MemoryServerTokens(), fetcher: fetcher,
+      typingPause: {})
     await finishRefresh(model)
     XCTAssertEqual(model.menuTotalText, Formatters.currencyString(10))
 
@@ -331,7 +407,7 @@ final class AppModelRefreshTests: XCTestCase {
     }
     let model = AppModel(
       defaults: defaults, store: combined, nonAutomatedStore: excluded,
-      serverTokens: MemoryServerTokens(), fetcher: fetcher)
+      serverTokens: MemoryServerTokens(), fetcher: fetcher, typingPause: {})
 
     await fulfillment(of: [blocked], timeout: 3)
     model.agentsviewServerURL = ""
@@ -361,7 +437,7 @@ final class AppModelRefreshTests: XCTestCase {
     let fetcher = ScopedUsageFetcher(agents: [.codex, bot])
     let model = AppModel(
       defaults: defaults, store: combined, nonAutomatedStore: excluded,
-      serverTokens: MemoryServerTokens(), fetcher: fetcher)
+      serverTokens: MemoryServerTokens(), fetcher: fetcher, typingPause: {})
     await finishRefresh(model)
     XCTAssertEqual(model.menuTotalText, Formatters.currencyString(15))
 
@@ -397,7 +473,7 @@ final class AppModelRefreshTests: XCTestCase {
     }
     let model = AppModel(
       defaults: defaults, store: combined, nonAutomatedStore: excluded,
-      serverTokens: MemoryServerTokens(), fetcher: ScopedUsageFetcher())
+      serverTokens: MemoryServerTokens(), fetcher: ScopedUsageFetcher(), typingPause: {})
     await finishRefresh(model)
 
     XCTAssertEqual(combined.dailyTotal(for: context.todayKey, tool: .codex), 100)
@@ -425,7 +501,7 @@ final class AppModelRefreshTests: XCTestCase {
       let model = AppModel(
         defaults: defaults, store: try UsageStore(path: ":memory:"),
         nonAutomatedStore: try UsageStore(path: ":memory:"), serverTokens: MemoryServerTokens(),
-        fetcher: fetcher)
+        fetcher: fetcher, typingPause: {})
       await finishRefresh(model)
 
       XCTAssertEqual(model.discoveredAgents, [.codex])
@@ -469,7 +545,8 @@ final class AppModelRefreshTests: XCTestCase {
     let fetcher = CountingUsageFetcher()
     return (
       AppModel(
-        defaults: defaults, store: store, serverTokens: MemoryServerTokens(), fetcher: fetcher),
+        defaults: defaults, store: store, serverTokens: MemoryServerTokens(), fetcher: fetcher,
+        typingPause: {}),
       fetcher, store
     )
   }

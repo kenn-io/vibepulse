@@ -17,12 +17,18 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     case serverFailed(status: Int, reason: String?)
     case notAgentsviewServer
     case invalidOutput
+    case commandTimedOut
     case agentsviewNotFound(String?)
+    case agentsviewPathIsFolder(String)
     case invalidServerURL(String)
     case insecureServerURL
     case unsupportedTimezone
     case automationFilterUnsupported
   }
+
+  // The first command after an agentsview upgrade can rebuild its whole archive, and stopping
+  // it would restart that work on every refresh. The limit only has to end a real hang.
+  private static let commandTimeLimitMinutes = 30
 
   private let commandRunner: (([String]) throws -> Data)?
   private let requestLoader: (URLRequest) throws -> Data
@@ -67,7 +73,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       {
         data = try executeAgentsviewCommand(
           tool.dailyCommand(using: context).filter { $0 != "--breakdown" },
-          agentsviewPath: context.agentsviewPath)
+          context: context)
       }
       let totals = try Self.parseDailyTotals(data: data)
       guard
@@ -102,7 +108,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     guard !configuredURL.isEmpty else {
       // The CLI always includes automation, so it cannot answer a filtered request.
       guard context.includeAutomated else { throw FetchError.automationFilterUnsupported }
-      return try executeAgentsviewCommand(command, agentsviewPath: context.agentsviewPath)
+      return try executeAgentsviewCommand(command, context: context)
     }
 
     let url = try Self.makeServerURL(
@@ -235,6 +241,12 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
         return try operation()
       } catch FetchError.agentsviewNotFound(let path) {
         throw FetchError.agentsviewNotFound(path)
+      } catch FetchError.agentsviewPathIsFolder(let path) {
+        throw FetchError.agentsviewPathIsFolder(path)
+      } catch FetchError.commandTimedOut {
+        throw FetchError.commandTimedOut
+      } catch let error as CancellationError {
+        throw error
       } catch FetchError.unsupportedTimezone {
         throw FetchError.unsupportedTimezone
       } catch FetchError.automationFilterUnsupported {
@@ -252,18 +264,18 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     throw FetchError.commandFailed("retry loop exhausted")
   }
 
-  private func executeCommand(_ arguments: [String], agentsviewPath: String) throws -> Data {
+  private func executeCommand(_ arguments: [String], context: UsageDateContext) throws -> Data {
     if let commandRunner {
       return try commandRunner(arguments)
     }
-    return try runCommand(arguments, agentsviewPath: agentsviewPath)
+    return try runCommand(arguments, context: context)
   }
 
-  private func executeAgentsviewCommand(_ arguments: [String], agentsviewPath: String) throws
+  private func executeAgentsviewCommand(_ arguments: [String], context: UsageDateContext) throws
     -> Data
   {
     do {
-      return try executeCommand(arguments, agentsviewPath: agentsviewPath)
+      return try executeCommand(arguments, context: context)
     } catch FetchError.commandFailed(let output)
       where Self.isUnsupportedTimezoneError(output)
     {
@@ -301,9 +313,10 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     }
   }
 
-  private func runCommand(_ arguments: [String], agentsviewPath: String) throws -> Data {
+  private func runCommand(_ arguments: [String], context: UsageDateContext) throws -> Data {
+    if context.cancellation?.isCancelled == true { throw CancellationError() }
     let (executableURL, resolvedArguments) =
-      try resolveCommand(arguments: arguments, agentsviewPath: agentsviewPath)
+      try resolveCommand(arguments: arguments, agentsviewPath: context.agentsviewPath)
     let process = Process()
     process.executableURL = executableURL
     process.arguments = resolvedArguments
@@ -334,8 +347,30 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
       group.leave()
     }
-    group.wait()
-    process.waitUntilExit()
+    group.enter()
+    DispatchQueue.global(qos: .userInitiated).async {
+      process.waitUntilExit()
+      group.leave()
+    }
+
+    // Return as soon as the command is stopped, without waiting for a child it left behind
+    // to close the pipes.
+    let finishedOrStopped = DispatchSemaphore(value: 0)
+    group.notify(queue: .global(qos: .userInitiated)) { finishedOrStopped.signal() }
+    let stop: () -> Void = {
+      Self.terminate(process)
+      finishedOrStopped.signal()
+    }
+    let wait = {
+      finishedOrStopped.wait(
+        timeout: .now() + .seconds(Self.commandTimeLimitMinutes * 60))
+    }
+    let result = context.cancellation?.withStopAction(stop, wait) ?? wait()
+    if context.cancellation?.isCancelled == true { throw CancellationError() }
+    if result == .timedOut {
+      Self.terminate(process)
+      throw FetchError.commandTimedOut
+    }
 
     guard process.terminationStatus == 0 else {
       let output = String(data: data, encoding: .utf8) ?? ""
@@ -349,6 +384,13 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     return data
   }
 
+  private static func terminate(_ process: Process) {
+    process.terminate()
+    DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+      if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    }
+  }
+
   private func resolveCommand(
     arguments: [String], agentsviewPath: String
   ) throws -> (URL, [String]) {
@@ -358,6 +400,13 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
 
     let override = agentsviewPath
     if !override.isEmpty {
+      // Folders count as executable, so check for one first.
+      var isFolder: ObjCBool = false
+      if FileManager.default.fileExists(atPath: override, isDirectory: &isFolder),
+        isFolder.boolValue
+      {
+        throw FetchError.agentsviewPathIsFolder(override)
+      }
       if FileManager.default.isExecutableFile(atPath: override) {
         return (
           URL(fileURLWithPath: override),
@@ -601,6 +650,12 @@ extension UsageFetcher.FetchError: LocalizedError {
         "agentsview not found. "
         + "Install it (https://agentsview.io) "
         + "or set the path in Settings."
+    case .agentsviewPathIsFolder(let path):
+      return "\(path) is a folder. Set the path to the agentsview program in Settings."
+    case .commandTimedOut:
+      return
+        "agentsview was stopped because it did not finish within "
+        + "\(UsageFetcher.commandTimeLimitMinutes) minutes."
     case .invalidServerURL(let url):
       return "Invalid agentsview server URL: \(url)"
     case .insecureServerURL:

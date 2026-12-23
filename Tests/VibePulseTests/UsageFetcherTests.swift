@@ -46,6 +46,17 @@ final class UsageFetcherTests: XCTestCase {
     XCTAssertEqual(try fetcher.fetchDailyTotals(for: .codex, using: contexts[1]).map(\.cost), [9])
   }
 
+  func testFolderAsExecutablePathIsExplained() {
+    let folder = FileManager.default.temporaryDirectory.path
+    XCTAssertThrowsError(
+      try UsageFetcher().discoverAgents(using: UsageDateContext(agentsviewPath: folder))
+    ) { error in
+      guard case UsageFetcher.FetchError.agentsviewPathIsFolder(folder) = error else {
+        return XCTFail("Expected a folder error, got \(error)")
+      }
+    }
+  }
+
   func testServerURLConstrainsDiscoveryAndAgentRequestsToThirtyDays() throws {
     let now = try XCTUnwrap(
       ISO8601DateFormatter().date(from: "2026-08-10T12:00:00Z"))

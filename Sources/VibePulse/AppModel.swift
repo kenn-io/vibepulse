@@ -51,7 +51,7 @@ final class AppModel: ObservableObject {
       defaults.set(
         agentsviewPath, forKey: DefaultsKey.agentsviewPath
       )
-      if agentsviewPath != oldValue { sourceConfigurationChanged() }
+      if Self.trimmed(agentsviewPath) != Self.trimmed(oldValue) { sourceConfigurationChanged() }
     }
   }
   @Published var agentsviewServerURL: String {
@@ -59,7 +59,9 @@ final class AppModel: ObservableObject {
       defaults.set(
         agentsviewServerURL, forKey: DefaultsKey.agentsviewServerURL
       )
-      if agentsviewServerURL != oldValue {
+      if UsageFetcher.normalizedServerURL(agentsviewServerURL)
+        != UsageFetcher.normalizedServerURL(oldValue)
+      {
         loadServerToken()
         sourceConfigurationChanged()
       }
@@ -111,6 +113,9 @@ final class AppModel: ObservableObject {
   private var failedYearAgents: Set<UsageAgent> = []
   private var pendingRefresh: (now: Date, refreshHistory: Bool)?
   private var sourceNeedsInvalidation = false
+  private var sourceEditPause: Task<Void, Never>?
+  private let typingPause: @Sendable () async -> Void
+  private var refreshCancellation = RefreshCancellation()
   private let fetcher: UsageFetching
   private var isFetchingMachineLabels = false
 
@@ -119,9 +124,13 @@ final class AppModel: ObservableObject {
     store suppliedStore: UsageStore? = nil,
     nonAutomatedStore suppliedNonAutomatedStore: UsageStore? = nil,
     serverTokens: ServerTokenStoring = KeychainServerTokens(),
-    fetcher: UsageFetching = UsageFetcher()
+    fetcher: UsageFetching = UsageFetcher(),
+    typingPause: @escaping @Sendable () async -> Void = {
+      try? await Task.sleep(nanoseconds: 1_000_000_000)
+    }
   ) {
     self.defaults = defaults
+    self.typingPause = typingPause
     self.serverTokens = serverTokens
     self.fetcher = fetcher
     sourceNeedsInvalidation = defaults.bool(forKey: DefaultsKey.sourceNeedsInvalidation)
@@ -262,7 +271,9 @@ final class AppModel: ObservableObject {
     guard !isRefreshing else { return }
     isRefreshing = true
     Task {
-      while let request = pendingRefresh {
+      while pendingRefresh != nil {
+        await waitForSourceEdits()
+        guard let request = pendingRefresh else { break }
         pendingRefresh = nil
         await refreshUsage(now: request.now, refreshHistory: request.refreshHistory)
       }
@@ -275,7 +286,22 @@ final class AppModel: ObservableObject {
     sourceNeedsInvalidation = true
     defaults.set(true, forKey: DefaultsKey.sourceNeedsInvalidation)
     clearPublishedUsage()
-    if isRefreshing { refreshNow(refreshHistory: false) }
+    refreshCancellation.cancel()
+    sourceEditPause?.cancel()
+    sourceEditPause = Task { [typingPause] in await typingPause() }
+    refreshNow(refreshHistory: false)
+  }
+
+  /// Settings change on every keystroke, so a refresh waits until typing pauses.
+  private func waitForSourceEdits() async {
+    while let pause = sourceEditPause {
+      await pause.value
+      if sourceEditPause == pause { sourceEditPause = nil }
+    }
+  }
+
+  private static func trimmed(_ setting: String) -> String {
+    setting.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   private func loadServerToken() {
@@ -304,15 +330,17 @@ final class AppModel: ObservableObject {
 
   private func refreshUsage(now: Date, refreshHistory: Bool) async {
     statusMessage = nil
+    refreshCancellation = RefreshCancellation()
     let sourceGeneration = sourceConfigurationGeneration
     let includeYear =
       (refreshHistory && chartMode == .oneYear)
       || needsYearRefresh(context: UsageDateContext(now: now))
     let context = UsageDateContext(
       now: now, includesYear: includeYear,
-      serverURL: agentsviewServerURL.trimmingCharacters(in: .whitespacesAndNewlines),
+      serverURL: Self.trimmed(agentsviewServerURL),
       serverToken: agentsviewServerToken,
-      agentsviewPath: agentsviewPath)
+      agentsviewPath: Self.trimmed(agentsviewPath),
+      cancellation: refreshCancellation)
     let retainedAgents = !includeYear && lastYearRefresh != nil ? discoveredAgents : []
     let previousAgents = discoveredAgents
     let retriedYearAgents = includeYear ? [] : yearAgentsToRetry
@@ -364,7 +392,8 @@ final class AppModel: ObservableObject {
         now: context.now, timeZone: context.timeZone, includesYear: context.includesYear,
         includeAutomated: includeAutomated, serverURL: context.serverURL,
         serverToken: context.serverToken,
-        agentsviewPath: context.agentsviewPath)
+        agentsviewPath: context.agentsviewPath,
+        cancellation: context.cancellation)
       let report = await Task.detached(priority: .userInitiated) {
         Result {
           try service.refresh(

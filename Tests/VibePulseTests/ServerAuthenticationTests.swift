@@ -17,7 +17,7 @@ final class ServerAuthenticationTests: XCTestCase {
     tokens.tokens["https://archive.example.com"] = "stored-token"
     let model = AppModel(
       defaults: defaults, store: try UsageStore(path: ":memory:"), serverTokens: tokens,
-      fetcher: UsageFetcher(requestLoader: { _ in Data(#"{"daily":[]}"#.utf8) }))
+      fetcher: UsageFetcher(requestLoader: { _ in Data(#"{"daily":[]}"#.utf8) }), typingPause: {})
     let finished = expectation(description: "initial refresh")
     let subscription = model.$isRefreshing.filter { !$0 }.first().sink { _ in finished.fulfill() }
     await fulfillment(of: [finished], timeout: 3)
