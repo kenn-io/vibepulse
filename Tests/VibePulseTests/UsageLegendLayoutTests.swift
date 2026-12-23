@@ -39,9 +39,9 @@ final class UsageLegendLayoutTests: XCTestCase {
   }
 
   func testVisibleRowCountUsesTwoColumnsAndCapsAtEightRows() {
-    XCTAssertEqual(UsageLegendLayout.visibleRowCount(for: 0), 0)
-    XCTAssertEqual(UsageLegendLayout.visibleRowCount(for: 1), 1)
-    XCTAssertEqual(UsageLegendLayout.visibleRowCount(for: 16), 8)
-    XCTAssertEqual(UsageLegendLayout.visibleRowCount(for: 17), 8)
+    XCTAssertEqual(UsageLegendLayout.visibleRowCount(for: 0, maximumItems: 16), 0)
+    XCTAssertEqual(UsageLegendLayout.visibleRowCount(for: 1, maximumItems: 16), 1)
+    XCTAssertEqual(UsageLegendLayout.visibleRowCount(for: 16, maximumItems: 16), 8)
+    XCTAssertEqual(UsageLegendLayout.visibleRowCount(for: 17, maximumItems: 16), 8)
   }
 }

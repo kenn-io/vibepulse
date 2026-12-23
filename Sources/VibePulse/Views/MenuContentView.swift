@@ -22,6 +22,7 @@ struct MenuContentView: View {
           .font(.caption)
           .foregroundColor(.red)
       }
+      LimitsSectionView(limits: model.limits)
       selectorControls
 
       Text(chartCaption)
@@ -155,7 +156,7 @@ struct MenuContentView: View {
       totalsGrid(palette: palette)
     }
     .scrollIndicators(
-      toolBreakdown.count > UsageLegendLayout.maximumVisibleItems ? .visible : .hidden
+      toolBreakdown.count > maximumLegendItems ? .visible : .hidden
     )
     .frame(height: legendHeight)
   }
@@ -174,9 +175,16 @@ struct MenuContentView: View {
   }
 
   private var legendHeight: CGFloat {
-    let rows = UsageLegendLayout.visibleRowCount(for: toolBreakdown.count)
+    let rows = UsageLegendLayout.visibleRowCount(
+      for: toolBreakdown.count, maximumItems: maximumLegendItems)
     guard rows > 0 else { return 0 }
     return CGFloat(rows) * legendRowHeight + CGFloat(rows - 1) * legendRowSpacing
+  }
+
+  // Limits are turned on in Settings, while the menu is closed. Opening it redraws this view.
+  private var maximumLegendItems: Int {
+    UsageLegendLayout.maximumVisibleItems(
+      showingLimits: !model.limits.enabledProviders.isEmpty)
   }
 
   private var legendColumns: [GridItem] {

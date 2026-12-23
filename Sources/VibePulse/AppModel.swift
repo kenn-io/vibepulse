@@ -91,6 +91,7 @@ final class AppModel: ObservableObject {
     }
   }
 
+  let limits: LimitsModel
   private let defaults: UserDefaults
   private let serverTokens: ServerTokenStoring
   private let agentPreferences: AgentPreferences
@@ -132,6 +133,7 @@ final class AppModel: ObservableObject {
     }
   ) {
     self.defaults = defaults
+    limits = LimitsModel(defaults: defaults)
     self.typingPause = typingPause
     self.serverTokens = serverTokens
     self.fetcher = fetcher
@@ -267,6 +269,7 @@ final class AppModel: ObservableObject {
   }
 
   func refreshNow(now: Date = Date(), refreshHistory: Bool = true) {
+    limits.refresh()
     // Keep the newest request and any explicit request for history. Repeated menu
     // opens while busy need one follow-up, not one request per open or no request.
     pendingRefresh = (now, refreshHistory || (pendingRefresh?.refreshHistory ?? false))

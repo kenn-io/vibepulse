@@ -1,0 +1,68 @@
+---
+type: Explanation
+title: Subscription limits
+description: How VibePulse reads what is left of each subscription and estimates when it runs out.
+generated: { by: claude-code/claude-opus-5-6, at: "2026-12-23T20:52:13Z" }
+---
+
+# Subscription limits
+
+VibePulse can show how much of a Claude Code, Codex, or Antigravity subscription
+is left, when it resets, and whether it will run out first. Each provider is off
+until it is turned on in Settings. agentsview remains the only source for spend.
+
+## Reading the limits
+
+`LimitReader` asks each vendor's own command-line tool, which uses its own
+login. VibePulse never reads, copies, or refreshes a login, which rules out
+providers that offer no such command.
+
+| Provider | Command | Where the numbers come from |
+|---|---|---|
+| Claude Code | `claude -p /usage --output-format json --safe-mode --no-session-persistence` | `cachedUsageUtilization` in `~/.claude.json` |
+| Codex | `codex app-server`, method `account/rateLimits/read` | The answer |
+| Antigravity | `agy usage --json` | The answer |
+
+None of these start a model turn or save a session, so checking uses none of the
+limit and agentsview counts nothing.
+
+**Claude Code** answers `/usage` in prose, and when it cannot reach the server it
+repeats old numbers without saying so. It also saves the server's structured
+answer, the time it was fetched, and the account it belongs to. VibePulse runs
+the command to bring that copy up to date and then reads only the copy, so an old
+reading shows its real age. Numbers saved for another account are ignored. If a
+version of Claude Code sends `/usage` to the model instead of answering it, VibePulse
+stops asking until the provider is turned off and on again or the app restarts.
+
+**Codex** exits without answering if its input closes, so `CommandRunner` keeps
+the input open until the answer arrives and then closes it.
+
+**Antigravity** leaves a remaining fraction of zero out of its JSON. The same
+output has a text row with the percentage, which is used instead. A limit with
+neither is left out rather than shown as empty or full.
+
+## Estimating when a limit runs out
+
+`LimitWindow.forecast` divides the share used by the time since the window
+started, and assumes the rest goes at that speed. It compares the result with the
+reset time:
+
+- **Runs out in 2d · resets in 5d** when the limit would end first.
+- **Lasts until reset in 5d** otherwise.
+- No estimate during the first 3% of a window, when a few minutes of work would
+  project to running out almost at once, or when the provider gives no window
+  length or reset time.
+
+Speed is measured at the time of the reading, not the time of display. Once a
+reset time passes, the old numbers are no longer shown.
+
+## Refreshing and failures
+
+`LimitsModel` is separate from the spend refresh and reads each provider on its
+own, so a slow or failing one affects nothing else. Limits refresh whenever spend
+does, including when the menu opens, but at most once a minute per provider.
+
+A failed read keeps the last numbers and shows the reason under them. Numbers
+older than 10 minutes show the time they were read. Turning a provider off stops
+its command and forgets its numbers. Readings are kept in memory only, because a
+new one takes a second or two after launch.
