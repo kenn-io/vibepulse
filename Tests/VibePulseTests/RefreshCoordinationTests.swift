@@ -201,12 +201,15 @@ final class RefreshCoordinationTests: XCTestCase {
     let labeled = expectation(description: "new source labels published")
     let subscription = model.$machineLabelSnapshot.compactMap { $0 }.sink { snapshot in
       labelSources.append(snapshot.serverURL)
-      labeled.fulfill()
+      if labelSources.count == 1 { labeled.fulfill() }
     }
-    fetcher.resume.signal()
+    // The old source's request is still hanging here.
     await fulfillment(of: [labeled], timeout: 3)
-    XCTAssertEqual(labelSources, ["https://other.example"])
     XCTAssertEqual(fetcher.labelRequestCount, 2)
+    fetcher.resume.signal()
+    model.refreshNow()
+    await finishRefresh(model)
+    XCTAssertEqual(Set(labelSources), ["https://other.example"])
     withExtendedLifetime(subscription) {}
   }
 

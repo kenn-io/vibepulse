@@ -117,7 +117,9 @@ final class AppModel: ObservableObject {
   private let typingPause: @Sendable () async -> Void
   private var refreshCancellation = RefreshCancellation()
   private let fetcher: UsageFetching
-  private var isFetchingMachineLabels = false
+  // The source generation whose machine labels are being fetched. A new source does not wait
+  // for an old one's request.
+  private var machineLabelsInFlight: Int?
 
   init(
     defaults: UserDefaults = .standard,
@@ -463,23 +465,16 @@ final class AppModel: ObservableObject {
   }
 
   private func refreshMachineLabels(context: UsageDateContext, sourceGeneration: Int) {
-    guard !context.serverURL.isEmpty, !isFetchingMachineLabels else { return }
-    isFetchingMachineLabels = true
+    guard !context.serverURL.isEmpty, machineLabelsInFlight != sourceGeneration else { return }
+    machineLabelsInFlight = sourceGeneration
     Task { [weak self, fetcher] in
       let labels = await Task.detached(priority: .utility) {
         try? fetcher.fetchMachineLabels(using: context)
       }.value
       guard let self else { return }
-      self.isFetchingMachineLabels = false
-      guard self.sourceConfigurationGeneration == sourceGeneration else {
-        self.refreshMachineLabels(
-          context: UsageDateContext(
-            serverURL: self.agentsviewServerURL.trimmingCharacters(in: .whitespacesAndNewlines),
-            serverToken: self.agentsviewServerToken),
-          sourceGeneration: self.sourceConfigurationGeneration)
-        return
-      }
-      if let labels { self.publishMachineLabels(labels) }
+      if self.machineLabelsInFlight == sourceGeneration { self.machineLabelsInFlight = nil }
+      guard self.sourceConfigurationGeneration == sourceGeneration, let labels else { return }
+      self.publishMachineLabels(labels)
     }
   }
 

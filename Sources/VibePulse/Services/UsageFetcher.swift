@@ -31,7 +31,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
   private static let commandTimeLimitMinutes = 30
 
   private let commandRunner: (([String]) throws -> Data)?
-  private let requestLoader: (URLRequest) throws -> Data
+  private let requestLoader: ((URLRequest) throws -> Data)?
   private var cliMachineLabels: MachineLabels?
 
   init(
@@ -39,7 +39,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     requestLoader: ((URLRequest) throws -> Data)? = nil
   ) {
     self.commandRunner = commandRunner
-    self.requestLoader = requestLoader ?? Self.loadRequest
+    self.requestLoader = requestLoader
   }
 
   func discoverAgents(using context: UsageDateContext) throws -> [UsageAgent] {
@@ -133,7 +133,9 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       }
       request.setValue("Bearer \(context.serverToken)", forHTTPHeaderField: "Authorization")
     }
-    let data = try requestLoader(request)
+    let data =
+      try requestLoader?(request)
+      ?? Self.loadRequest(request, cancellation: context.cancellation)
     // Every route used here answers with a JSON object. A login or proxy page does not.
     guard data.first(where: { !$0.isASCIIWhitespace }) == UInt8(ascii: "{") else {
       throw FetchError.notAgentsviewServer
@@ -142,10 +144,13 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
   }
 
   // Refresh workers use a synchronous fetching contract on background threads.
-  private static func loadRequest(_ request: URLRequest) throws -> Data {
+  private static func loadRequest(
+    _ request: URLRequest, cancellation: RefreshCancellation?
+  ) throws -> Data {
+    if cancellation?.isCancelled == true { throw CancellationError() }
     let result = OSAllocatedUnfairLock<Result<Data, Error>?>(initialState: nil)
     let finished = DispatchSemaphore(value: 0)
-    URLSession.shared.dataTask(with: request) { data, response, error in
+    let task = URLSession.shared.dataTask(with: request) { data, response, error in
       let value: Result<Data, Error>
       if let error {
         value = .failure(error)
@@ -162,8 +167,12 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       }
       result.withLock { $0 = value }
       finished.signal()
-    }.resume()
-    finished.wait()
+    }
+    task.resume()
+    let wait = { finished.wait() }
+    cancellation?.withStopAction({ task.cancel() }, wait) ?? wait()
+    // Not the task's own error, which would be retried.
+    if cancellation?.isCancelled == true { throw CancellationError() }
     return try result.withLock { try $0!.get() }
   }
 
