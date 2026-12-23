@@ -49,7 +49,7 @@ final class AppModel: ObservableObject {
       defaults.set(
         agentsviewPath, forKey: DefaultsKey.agentsviewPath
       )
-      if agentsviewPath != oldValue { sourceConfigurationChanged() }
+      if Self.trimmed(agentsviewPath) != Self.trimmed(oldValue) { sourceConfigurationChanged() }
     }
   }
   @Published var agentsviewServerURL: String {
@@ -57,7 +57,9 @@ final class AppModel: ObservableObject {
       defaults.set(
         agentsviewServerURL, forKey: DefaultsKey.agentsviewServerURL
       )
-      if agentsviewServerURL != oldValue {
+      if UsageFetcher.normalizedServerURL(agentsviewServerURL)
+        != UsageFetcher.normalizedServerURL(oldValue)
+      {
         loadServerToken()
         sourceConfigurationChanged()
       }
@@ -107,6 +109,8 @@ final class AppModel: ObservableObject {
   private var lastYearRefresh: UsageDateContext?
   private var pendingRefresh: (now: Date, refreshHistory: Bool)?
   private var sourceNeedsInvalidation = false
+  private var sourceChangeRefresh: Task<Void, Never>?
+  private var refreshCancellation = RefreshCancellation()
   private let fetcher: UsageFetching
   private var isFetchingMachineLabels = false
 
@@ -257,7 +261,22 @@ final class AppModel: ObservableObject {
     sourceNeedsInvalidation = true
     defaults.set(true, forKey: DefaultsKey.sourceNeedsInvalidation)
     clearPublishedUsage()
-    if isRefreshing { refreshNow(refreshHistory: false) }
+    refreshCancellation.cancel()
+    sourceChangeRefresh?.cancel()
+    if isRefreshing {
+      refreshNow(refreshHistory: false)
+      return
+    }
+    // Settings change on every keystroke. Refresh once typing pauses.
+    sourceChangeRefresh = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: 1_000_000_000)
+      guard !Task.isCancelled else { return }
+      self?.refreshNow(refreshHistory: false)
+    }
+  }
+
+  private static func trimmed(_ setting: String) -> String {
+    setting.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   private func loadServerToken() {
@@ -286,15 +305,18 @@ final class AppModel: ObservableObject {
 
   private func refreshUsage(now: Date, refreshHistory: Bool) async {
     statusMessage = nil
+    sourceChangeRefresh?.cancel()
+    refreshCancellation = RefreshCancellation()
     let sourceGeneration = sourceConfigurationGeneration
     let includeYear =
       (refreshHistory && chartMode == .oneYear)
       || needsYearRefresh(context: UsageDateContext(now: now))
     let context = UsageDateContext(
       now: now, includesYear: includeYear,
-      serverURL: agentsviewServerURL.trimmingCharacters(in: .whitespacesAndNewlines),
+      serverURL: Self.trimmed(agentsviewServerURL),
       serverToken: agentsviewServerToken,
-      agentsviewPath: agentsviewPath)
+      agentsviewPath: Self.trimmed(agentsviewPath),
+      cancellation: refreshCancellation)
     let retainedAgents = !includeYear && lastYearRefresh != nil ? discoveredAgents : []
     let previousAgents = discoveredAgents
     if includeYear { lastYearRefresh = nil }
@@ -341,7 +363,8 @@ final class AppModel: ObservableObject {
         now: context.now, timeZone: context.timeZone, includesYear: context.includesYear,
         includeAutomated: includeAutomated, serverURL: context.serverURL,
         serverToken: context.serverToken,
-        agentsviewPath: context.agentsviewPath)
+        agentsviewPath: context.agentsviewPath,
+        cancellation: context.cancellation)
       let report = await Task.detached(priority: .userInitiated) {
         Result { try service.refresh(context: scopeContext, retainedAgents: retainedAgents) }
       }.value

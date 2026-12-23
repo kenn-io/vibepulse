@@ -13,6 +13,7 @@ struct UsageDateContext: Sendable {
   let serverURL: String
   let serverToken: String
   let agentsviewPath: String
+  let cancellation: RefreshCancellation?
   let includesYear: Bool
   let yearStart: Date
   let yearEnd: Date
@@ -20,7 +21,7 @@ struct UsageDateContext: Sendable {
   init(
     now: Date = Date(), timeZone: TimeZone = .autoupdatingCurrent, includesYear: Bool = false,
     includeAutomated: Bool = true, serverURL: String = "", serverToken: String = "",
-    agentsviewPath: String = ""
+    agentsviewPath: String = "", cancellation: RefreshCancellation? = nil
   ) {
     let capturedTimeZone = TimeZone(identifier: timeZone.identifier) ?? timeZone
     var calendar = Calendar(identifier: .gregorian)
@@ -43,6 +44,7 @@ struct UsageDateContext: Sendable {
     self.serverURL = serverURL
     self.serverToken = serverToken
     self.agentsviewPath = agentsviewPath
+    self.cancellation = cancellation
     self.now = now
     self.timeZone = capturedTimeZone
     self.calendar = calendar
