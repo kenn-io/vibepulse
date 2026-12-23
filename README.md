@@ -40,12 +40,8 @@ without a subscription. Open it to chart that spend over time.
   history window.
 - **Choose how often it refreshes.** Set a background schedule from every
   5 minutes to once a day. See [Settings](#settings).
-- **Repair historical imports.** Built-in data maintenance normalizes older data
-  and reruns import fixes.
-
-<p align="center">
-  <img src="docs/screenshots/vibepulse_30day.png" width="364" alt="30-day view with daily totals for each agent">
-</p>
+- **Keep older history consistent.** Built-in data maintenance normalizes the
+  dates in stored usage, automatically or on demand.
 
 ## Requirements
 
@@ -58,6 +54,7 @@ without a subscription. Open it to chart that spend over time.
 1. Download the latest `.dmg` from [GitHub Releases](https://github.com/kenn-io/vibepulse/releases/latest).
 2. Drag `VibePulse.app` to your Applications folder.
 3. Launch it. If macOS blocks the app, open System Settings -> Privacy & Security and allow it.
+4. [Set up agentsview](#agentsview-setup) if it is not already installed.
 
 ## First run
 
@@ -95,9 +92,13 @@ For mise installations, VibePulse automatically checks `~/.local/share/mise/shim
 - **Startup**: Start VibePulse at login (macOS may require approval).
 - **Dependencies**: Set an AgentsView server URL and optional token, or a custom local `agentsview` path.
 - **Refresh**: Choose how often the app refreshes in the background (5m, 15m, 1h, 4h, 1d). Opening the menu fetches recent usage immediately, including changes from an AgentsView sync. The Refresh button also fetches immediately.
-- **Data Maintenance**: Normalize historical data and rerun import fixes.
+- **Data Maintenance**: Normalize the dates in stored historical usage, automatically or on demand.
 
 Select **1 Year** to import older history and show monthly totals. The first load can take longer than a normal refresh. The app keeps that history locally and reuses the year import for the rest of the day while it is running. Between year imports, opening the menu and scheduled refreshes fetch only 30 days. While viewing the year, a new day or source/timezone change renews the year import, and **Refresh** reloads it immediately.
+
+<p align="center">
+  <img src="docs/screenshots/vibepulse_30day.png" width="364" alt="30-day view with daily totals for each agent">
+</p>
 
 ## Security & privacy
 
