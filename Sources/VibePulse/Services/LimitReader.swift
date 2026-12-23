@@ -266,7 +266,7 @@ enum LimitReader {
         let printedPercent = rows.first {
           $0.count > 2 && $0[0] == group.name && $0[1] == bucket.name
         }
-        .flatMap { $0[2].hasSuffix("%") ? Double($0[2].dropLast()) : nil }
+        .flatMap { $0[2].hasSuffix("%") ? finiteNumber($0[2].dropLast()) : nil }
         guard let left = bucket.remainingFraction.map({ $0 * 100 }) ?? printedPercent else {
           return nil
         }
@@ -286,11 +286,16 @@ enum LimitReader {
 
   private static func antigravityDuration(_ window: String) -> TimeInterval? {
     if window == "weekly" { return .days(7) }
-    guard window.hasSuffix("h"), let hours = Double(window.dropLast()) else { return nil }
+    guard window.hasSuffix("h"), let hours = finiteNumber(window.dropLast()) else { return nil }
     return .hours(hours)
   }
 
   // MARK: Shared
+
+  /// `Double` also accepts the words "nan" and "inf".
+  private static func finiteNumber(_ text: Substring) -> Double? {
+    Double(text).flatMap { $0.isFinite ? $0 : nil }
+  }
 
   private static var decoder: JSONDecoder {
     let decoder = JSONDecoder()

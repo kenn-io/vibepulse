@@ -131,7 +131,7 @@ final class SubscriptionLimitsTests: XCTestCase {
 
   func testAntigravityExhaustedLimitIsShownFromItsTextRow() throws {
     let output = #"""
-      {"response":"Gemini Models\tWeekly\t0%\t2027-01-16T08:00:00Z\nOther\tWeekly\t\t\n",
+      {"response":"Gemini Models\tWeekly\t0%\t2027-01-16T08:00:00Z\nOther\tWeekly\tNaN%\t\n",
        "command":{"data":{"groups":[
         {"name":"Gemini Models","buckets":[
           {"name":"Weekly","window":"weekly","reset_time":"2027-01-16T08:00:00Z"},
