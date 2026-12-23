@@ -27,8 +27,24 @@ if [ -n "$(git -C "$ROOT_DIR" status --porcelain)" ]; then
   exit 1
 fi
 
-if ! git -C "$ROOT_DIR" rev-parse "$VERSION_RAW" >/dev/null 2>&1; then
+HEAD_COMMIT="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+TAG_REF="refs/tags/$VERSION_RAW"
+
+if ! TAG_COMMIT="$(git -C "$ROOT_DIR" rev-parse --verify --quiet "$TAG_REF^{commit}")"; then
   echo "Tag $VERSION_RAW not found. Create it first (e.g. git tag -a $VERSION_RAW -m 'Release $VERSION_RAW')."
+  exit 1
+fi
+
+if [ "$TAG_COMMIT" != "$HEAD_COMMIT" ]; then
+  echo "Tag $VERSION_RAW is not on the checked-out commit. Run 'git checkout $VERSION_RAW' first."
+  exit 1
+fi
+
+# gh release create makes a missing remote tag itself, on the default branch.
+# For an annotated tag, the peeled ^{} line with the commit comes last.
+REMOTE_COMMIT="$(git -C "$ROOT_DIR" ls-remote origin "$TAG_REF" "$TAG_REF^{}" | tail -n 1 | cut -f 1)"
+if [ "$REMOTE_COMMIT" != "$HEAD_COMMIT" ]; then
+  echo "Tag $VERSION_RAW on origin is missing or on another commit. Run 'git push origin $VERSION_RAW' first."
   exit 1
 fi
 
@@ -57,6 +73,6 @@ gh release upload "$VERSION_RAW" \
   "$ROOT_DIR/dist/appcast.xml" --clobber
 
 # Phase 3: publish the draft
-gh release edit "$VERSION_RAW" --draft=false 2>/dev/null || true
+gh release edit "$VERSION_RAW" --draft=false
 
 echo "Release published: $VERSION_RAW"

@@ -132,7 +132,7 @@ if [ -n "$SIGN_IDENTITY" ]; then
     [ -d "$xpc" ] && codesign "${CODESIGN_ARGS[@]}" "$xpc"
   done
 
-  # Sparkle 2.9.1: Autoupdate is a bare Mach-O, Updater.app is a bundle
+  # Autoupdate is a bare Mach-O, Updater.app is a bundle
   if [ -f "$SPARKLE_EMBEDDED/Versions/B/Autoupdate" ]; then
     codesign "${CODESIGN_ARGS[@]}" \
       "$SPARKLE_EMBEDDED/Versions/B/Autoupdate"

@@ -2,17 +2,21 @@
 type: Guide
 title: Local release
 description: How to build, sign, notarize, and publish VibePulse releases locally.
-generated: { by: human:wesm, at: "2025-12-29T18:11:07Z" }
+generated: { by: claude-code/claude-opus-5-6, at: "2026-12-23T13:25:47Z" }
 ---
 
 # Local release (signed + notarized)
 
-This project ships releases locally to avoid CI/CD credentials.
+Releases are normally built, signed, notarized, and published outside this
+repository. Use this flow only when that is unavailable, because both publish
+the same GitHub release.
 
 ## Prerequisites
 
 - Developer ID Application certificate (created in Xcode).
 - Notary API key stored in Keychain via `notarytool` (you already did this).
+- Sparkle private key in the login Keychain, or in `SPARKLE_ED_PRIVATE_KEY`. See
+  [Key management and rotation](../docs/design/sparkle-auto-updates.md#key-management-and-rotation).
 - GitHub CLI (`gh`) authenticated for publishing.
 
 ## One-time setup
@@ -36,10 +40,11 @@ xcrun notarytool store-credentials "VibePulseNotary" \
 
 ## Release flow (signed + notarized + GitHub)
 
-1. Create a tag:
+1. Tag the checked-out commit and push the tag:
 
 ```bash
 git tag -a v0.1.0 -m "Release v0.1.0"
+git push origin v0.1.0
 ```
 
 2. Run the local release script:
@@ -55,7 +60,7 @@ This will:
 - sign it (Hardened Runtime)
 - create a DMG
 - notarize + staple the DMG
-- publish a GitHub release via `gh`
+- create a draft GitHub release, attach the signed appcast, and publish it
 
 ## Build + notarize without publishing
 

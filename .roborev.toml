@@ -14,8 +14,8 @@ Where input comes from:
 - The agentsview path and server URL are user settings. A configured path must be an executable
   file; it is never run through a shell. Without one, the app searches the mise shim directory,
   ~/.local/bin and the usual system paths.
-- CI release signing material lives in GitHub Actions secrets used only by the tag-triggered
-  release workflow; scripts/release_local.sh uses the releaser's Keychain. The Sparkle public
+- This repository holds no release credentials. Releases are normally published outside it;
+  scripts/release_local.sh uses the releaser's Keychain. The Sparkle public
   key (SUPublicEDKey in scripts/build_dmg.sh) is public by design; do not flag it as a committed
   secret.
 
@@ -24,7 +24,8 @@ Invariants to check (docs/design/dynamic-agent-discovery.md):
   table in UsageAgent is cosmetic; an unknown identifier must still import, store, chart and get a
   Settings toggle.
 - Disabling an agent affects presentation only. Every discovered agent is still imported, and
-  neither disabling nor leaving the discovery window deletes stored rows or the saved preference.
+  disabling never deletes stored rows. An agent missing from a successful discovery loses its rows
+  inside the requested window only; its older rows and saved preference stay.
 - A failed discovery leaves the cached agent list unchanged. A successful empty discovery replaces
   it.
 - One agent's import failure must not stop the others.
@@ -40,10 +41,8 @@ Invariants to check (docs/design/dynamic-agent-discovery.md):
 - UsageStore.migrate() upgrades existing user databases in place (CREATE TABLE IF NOT EXISTS,
   ADD COLUMN, PRAGMA user_version). Schema changes must keep that upgrade path.
 
-Release pipeline (docs/design/sparkle-auto-updates.md, .github/workflows/release.yml,
-scripts/release_local.sh):
-- Both release paths create a draft release with the DMG (CI also attaches SHA256SUMS), attach
-  the signed appcast, then publish. Flag any reordering that lets `releases/latest` point at a
+Local release script (docs/design/sparkle-auto-updates.md, scripts/release_local.sh):
+- It creates a draft release with the DMG, attaches the signed appcast, then publishes. Flag any reordering that lets `releases/latest` point at a
   release missing the DMG or appcast.
 - scripts/build_dmg.sh embeds Sparkle, rewrites and verifies the rpath, then signs nested
   components inside-out without `--deep`. `--deep` is used only for the final verification.

@@ -2,7 +2,7 @@
 type: Explanation
 title: Sparkle auto-updates
 description: How VibePulse delivers in-app updates with Sparkle and signs release appcasts.
-generated: { by: antigravity/gemini-4-neon, at: "2026-12-09T16:39:05Z" }
+generated: { by: claude-code/claude-opus-5-6, at: "2026-12-23T13:25:47Z" }
 ---
 
 
@@ -53,7 +53,7 @@ overridden. Sparkle's own scheduler then repeats the check every 24 hours via
 
 ## Client-side architecture
 
-- Sparkle 2.9.1 is a SwiftPM binary dependency pinned with `exact:` in
+- Sparkle is a SwiftPM binary dependency pinned with `exact:` in
   `Package.swift`.
 - `Sources/VibePulse/Services/UpdaterController.swift` is a thin wrapper
   around `SPUStandardUpdaterController`, instantiated once by
@@ -92,7 +92,7 @@ executable and before signing:
 5. Signs nested components inside-out, in dependency order, before signing
    the outer app: each XPC service under
    `Sparkle.framework/Versions/B/XPCServices/*.xpc`, then the bundled
-   `Autoupdate` helper binary and `Updater.app` (Sparkle 2.9.1's layout —
+   `Autoupdate` helper binary and `Updater.app` (Sparkle's current layout —
    `Autoupdate` is a bare Mach-O, not a nested `.app`), then
    `Sparkle.framework` itself, then `VibePulse.app`. Each `codesign` call
    uses `--options runtime --timestamp --sign`; `--deep` is not used for
@@ -114,14 +114,12 @@ object is created. Creating the release first and attaching the appcast
 after it would open a window where `releases/latest/download/appcast.xml`
 404s for any Sparkle client that checks during that window. GitHub's
 `/releases/latest` endpoint resolves to the newest release that is neither a
-draft nor a prerelease, so both `.github/workflows/release.yml` and
-`scripts/release_local.sh` (the CI and local release paths) avoid the window
-by running three phases:
+draft nor a prerelease, so `scripts/release_local.sh` avoids the window by
+running three phases:
 
-1. **Create a draft release** with the signed, notarized DMG and
-   `SHA256SUMS` attached, with `--generate-notes` (CI uses
-   `generate_release_notes: true` on `softprops/action-gh-release`) so the
-   release body is populated before appcast generation reads it.
+1. **Create a draft release** with the signed, notarized DMG attached, with
+   `--generate-notes` so the release body is populated before appcast
+   generation reads it.
 2. **Generate and attach the appcast while the release is still a draft.**
    `scripts/generate_appcast.sh <version>` computes the DMG's SHA-256 and
    byte size, signs it with `sign_update` (located anywhere under
@@ -138,10 +136,10 @@ by running three phases:
    client checking for updates sees either the fully-assembled previous
    release or the fully-assembled new one, never a half-built one.
 
-If the job fails between uploading the appcast and publishing, the draft
-release sits with both assets attached and the previous release stays
-"latest," so no user is affected; rerunning the release job or manually
-running `gh release edit <version> --draft=false` recovers.
+If the script fails between uploading the appcast and publishing, it exits
+with the error, the draft release sits with both assets attached, and the
+previous release stays "latest," so no user is affected; running
+`gh release edit <version> --draft=false` recovers.
 
 ### Release-notes source and fallback
 
@@ -166,20 +164,16 @@ value, so this distinction does not matter today, but if they ever diverge
 
 ## Key management and rotation
 
-`Sparkle.framework/Versions/B/Resources/generate_keys` creates the Ed25519
-keypair once, storing the private key in the login Keychain and printing the
-base64 public key. The public key is committed as a literal string in the
+After `swift build`, `$(find .build/artifacts -name generate_keys -type f |
+head -1)` creates the Ed25519 keypair once, storing the private key in the login
+Keychain and printing the base64 public key. The public key is committed as a literal string in the
 `SUPublicEDKey` entry `build_dmg.sh` writes into `Info.plist` — it is public
-by design. The private key is extracted from the Keychain and stored as the
-`SPARKLE_ED_PRIVATE_KEY` GitHub secret (see
-[docs/github-actions-release.md](../github-actions-release.md) for the
-setup commands).
+by design.
 
-`generate_appcast.sh` picks its key source from the environment: in CI,
-`SPARKLE_ED_PRIVATE_KEY` is written to a temp file and passed to
-`sign_update --ed-key-file`, then deleted; locally, the variable is normally
-unset and `sign_update` falls back to the login Keychain where
-`generate_keys` stored it.
+`generate_appcast.sh` picks its key source from the environment: when
+`SPARKLE_ED_PRIVATE_KEY` is set, it is written to a temp file and passed to
+`sign_update --ed-key-file`, then deleted; otherwise `sign_update` falls back
+to the login Keychain where `generate_keys` stored it.
 
 **Planned rotation (old key still available):** ship one transition release
 signed with the *old* private key but carrying the *new* `SUPublicEDKey` in
@@ -198,7 +192,7 @@ so the transition release stays visible for longer; that migration is
 deferred until it is actually needed.
 
 **Compromised or lost key:** generate a new pair, update both
-`SUPublicEDKey` and the `SPARKLE_ED_PRIVATE_KEY` secret, and ship. Every
+`SUPublicEDKey` and the private key that signs releases, and ship. Every
 existing user's Sparkle client refuses the new signature because it cannot
 be verified against their embedded old public key, so they must manually
 download and install once from GitHub Releases; updates resume normally
@@ -222,6 +216,6 @@ a hotfix branch and release from there.
 - The appcast is a single-item feed; it has no version history, which is
   what limits the planned-rotation window described above.
 - `sign_update`'s exact CLI flags and nested-helper file names are tied to
-  the pinned Sparkle version (2.9.1) and have already changed once from
+  the pinned Sparkle version and have already changed once from
   earlier assumptions (`Autoupdate.app` versus a bare `Autoupdate` binary
   plus `Updater.app`); upgrading Sparkle may require re-checking both.
