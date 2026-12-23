@@ -12,6 +12,7 @@ struct WelcomeView: View {
       Text(
         "VibePulse reads local AI coding-agent usage through agentsview. "
           + "Agents with priced usage in the past 30 days are discovered automatically. "
+          + "Usage refreshes \(model.refreshInterval.title.lowercased()). "
           + "Make sure agentsview is installed; you can set a custom path in Settings."
       )
       .font(.callout)

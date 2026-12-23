@@ -32,7 +32,8 @@ struct UsageChartView: View {
   }
 
   private var todayChart: some View {
-    Group {
+    let singleSampleSeries = singleSampleSeries
+    return Group {
       if cumulativeSeries.isEmpty {
         EmptyStateView(message: "Collecting samples for today.")
       } else {
@@ -44,6 +45,15 @@ struct UsageChartView: View {
           .interpolationMethod(.catmullRom)
           .lineStyle(StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
           .foregroundStyle(by: .value("Series", point.series.chartIdentity))
+
+          // A line needs two samples to be visible.
+          if singleSampleSeries.contains(point.series) {
+            PointMark(
+              x: .value("Time", point.date),
+              y: .value("Cost", point.cost)
+            )
+            .foregroundStyle(by: .value("Series", point.series.chartIdentity))
+          }
         }
         .chartLegend(.hidden)
         .chartForegroundStyleScale(domain: colorDomain, range: colorRange)
@@ -70,6 +80,12 @@ struct UsageChartView: View {
         .frame(height: 140)
       }
     }
+  }
+
+  private var singleSampleSeries: Set<UsageSeriesKey> {
+    Set(
+      Dictionary(grouping: cumulativeSeries, by: \.series)
+        .filter { $0.value.count == 1 }.keys)
   }
 
   private var historyChart: some View {
