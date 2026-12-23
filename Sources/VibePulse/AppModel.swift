@@ -472,6 +472,7 @@ final class AppModel: ObservableObject {
       guard let self else { return }
       self.isFetchingMachineLabels = false
       guard self.sourceConfigurationGeneration == sourceGeneration else {
+        await self.waitForSourceEdits()
         self.refreshMachineLabels(
           context: UsageDateContext(
             serverURL: self.agentsviewServerURL.trimmingCharacters(in: .whitespacesAndNewlines),
