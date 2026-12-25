@@ -599,10 +599,11 @@ final class AppModel: ObservableObject {
       since: sinceKey,
       through: context.todayKey,
       timeZone: context.timeZone)
+    var dates = DateKeyCache(timeZone: context.timeZone)
     dailySeries = rollups.compactMap { rollup in
       guard
         tools.contains(rollup.tool),
-        let date = DateHelper.date(fromKey: rollup.dateKey, in: context.timeZone)
+        let date = dates.date(fromKey: rollup.dateKey)
       else {
         return nil
       }
@@ -672,8 +673,9 @@ final class AppModel: ObservableObject {
       totalsByDateAndModel[key, default: 0] += rollup.totalCost
     }
 
+    var dates = DateKeyCache(timeZone: timeZone)
     return totalsByDateAndModel.compactMap { key, totalCost in
-      guard let date = DateHelper.date(fromKey: key.dateKey, in: timeZone) else {
+      guard let date = dates.date(fromKey: key.dateKey) else {
         return nil
       }
       return UsageSeriesPoint(series: .model(key.modelName), date: date, cost: totalCost)

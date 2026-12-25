@@ -84,8 +84,9 @@ enum UsageSeriesAggregation {
     }
     .mapValues { $0.reduce(0) { $0 + $1.totalCost } }
 
+    var dates = DateKeyCache(timeZone: timeZone)
     return totals.compactMap { key, totalCost in
-      guard let date = DateHelper.date(fromKey: key.dateKey, in: timeZone) else {
+      guard let date = dates.date(fromKey: key.dateKey) else {
         return nil
       }
       return UsageSeriesPoint(
