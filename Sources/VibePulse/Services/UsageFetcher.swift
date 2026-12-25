@@ -143,6 +143,13 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     return data
   }
 
+  // The shared session's cache saves whole requests to disk, including the server token.
+  private static let session: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.urlCache = nil
+    return URLSession(configuration: configuration)
+  }()
+
   // Refresh workers use a synchronous fetching contract on background threads.
   private static func loadRequest(
     _ request: URLRequest, cancellation: RefreshCancellation?
@@ -150,7 +157,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     if cancellation?.isCancelled == true { throw CancellationError() }
     let result = OSAllocatedUnfairLock<Result<Data, Error>?>(initialState: nil)
     let finished = DispatchSemaphore(value: 0)
-    let task = URLSession.shared.dataTask(with: request) { data, response, error in
+    let task = session.dataTask(with: request) { data, response, error in
       let value: Result<Data, Error>
       if let error {
         value = .failure(error)
