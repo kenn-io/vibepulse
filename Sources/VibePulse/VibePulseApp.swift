@@ -8,6 +8,8 @@ struct VibePulseApp: App {
 
   init() {
     NSApplication.shared.setActivationPolicy(.accessory)
+    // Versions through 0.10.9 left server tokens in this cache.
+    URLCache.shared.removeAllCachedResponses()
   }
 
   var body: some Scene {
