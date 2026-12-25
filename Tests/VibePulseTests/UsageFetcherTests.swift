@@ -266,6 +266,11 @@ final class UsageFetcherTests: XCTestCase {
         "Error: unknown flag: --breakdown\nUsage:\n  agentsview usage daily [flags]\n",
         "Error: unknown flag: --breakdown"
       ),
+      (
+        "mise ERROR agentsview is not a valid shim\n"
+          + "mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n",
+        "mise ERROR agentsview is not a valid shim"
+      ),
       ("", "Usage command failed."),
     ] {
       XCTAssertEqual(
@@ -276,14 +281,16 @@ final class UsageFetcherTests: XCTestCase {
       "invalid timezone")
   }
 
-  func testWebPageFromServerIsNotReportedAsInvalidUsage() {
-    let fetcher = UsageFetcher(requestLoader: { _ in Data("\n<!DOCTYPE html><html></html>".utf8) })
+  func testAnswerFromAnotherServerIsNotReportedAsInvalidUsage() {
+    for answer in ["\n<!DOCTYPE html><html></html>", #"{"ok":true}"#] {
+      let fetcher = UsageFetcher(requestLoader: { _ in Data(answer.utf8) })
 
-    XCTAssertThrowsError(
-      try fetcher.discoverAgents(using: UsageDateContext(serverURL: "https://example.com"))
-    ) { error in
-      guard case UsageFetcher.FetchError.notAgentsviewServer = error else {
-        return XCTFail("Expected an address error, got \(error)")
+      XCTAssertThrowsError(
+        try fetcher.discoverAgents(using: UsageDateContext(serverURL: "https://example.com"))
+      ) { error in
+        guard case UsageFetcher.FetchError.notAgentsviewServer = error else {
+          return XCTFail("Expected an address error, got \(error)")
+        }
       }
     }
   }

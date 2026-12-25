@@ -37,6 +37,7 @@ struct MenuContentView: View {
           historySeries: visibleDailySeries,
           palette: palette,
           machineLabels: model.machineLabels,
+          emptyTodayMessage: emptyTodayMessage,
           tooltipBottomLimit: menuHeight.map { $0 - 8 }
         )
         // The hover tooltip hangs below the chart, over the legend.
@@ -356,6 +357,16 @@ struct MenuContentView: View {
         thirtyDaySeries: selectedDailySeries,
         todayCumulativeSeries: visibleCumulativeSeries,
         todayTotals: selectedTotals))
+  }
+
+  private var emptyTodayMessage: String {
+    // Older agentsview versions report totals without a breakdown.
+    if !UsageSeriesFilters.visibleCumulativeSeries(model.cumulativeSeries).isEmpty {
+      return "Today's usage has no breakdown by \(aggregationMode.title.lowercased())."
+    }
+    guard let lastUpdated = model.lastUpdated, lastUpdated >= model.chartDateContext.startOfToday
+    else { return "Today's usage has not loaded yet." }
+    return "No usage yet today."
   }
 
   private var visibleCumulativeSeries: [UsageSeriesPoint] {

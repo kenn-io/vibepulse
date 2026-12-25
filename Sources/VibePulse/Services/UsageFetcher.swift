@@ -48,7 +48,14 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
         command: UsageAgent.discoveryCommand(using: context),
         agent: nil,
         context: context)
-      let agents = try Self.parseDiscoveredAgents(data: data)
+      let agents: [UsageAgent]
+      do {
+        agents = try Self.parseDiscoveredAgents(data: data)
+      } catch FetchError.invalidOutput
+        where !context.serverURL.isEmpty && !Self.hasDailyUsage(data)
+      {
+        throw FetchError.notAgentsviewServer
+      }
       if context.serverURL.isEmpty {
         cliMachineLabels = MachineLabels(
           serverURL: "", labels: (try? Self.parseMachineLabels(data: data)) ?? [:])
@@ -199,7 +206,8 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
   static func commandFailureReason(_ output: String) -> String {
     let lines = output.split(whereSeparator: \.isNewline)
       .map { $0.trimmingCharacters(in: .whitespaces) }
-      .filter { !$0.isEmpty }
+      // mise ends every error with this advice, which would hide the reason.
+      .filter { !$0.isEmpty && !$0.contains("MISE_VERBOSE=1") }
       .reversed()
     return lines.lazy.compactMap { errorReason(inJSON: Data($0.utf8)) }.first
       ?? lines.first { $0.lowercased().hasPrefix("error:") }
@@ -414,6 +422,11 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       .sorted()
   }
 
+  private static func hasDailyUsage(_ data: Data) -> Bool {
+    let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    return root?["daily"] != nil
+  }
+
   static func parseMachineLabels(data: Data) throws -> [String: String] {
     guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       throw FetchError.invalidOutput
@@ -540,7 +553,7 @@ extension UsageFetcher.FetchError: LocalizedError {
     case .notAgentsviewServer:
       return "The server address doesn't seem to be an AgentsView server."
     case .invalidOutput:
-      return "Usage command returned invalid JSON."
+      return "agentsview returned usage in a format VibePulse can't read."
     case .agentsviewNotFound(let override):
       if let override {
         return

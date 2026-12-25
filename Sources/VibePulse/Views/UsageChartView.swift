@@ -9,6 +9,7 @@ struct UsageChartView: View {
   let historySeries: [UsageSeriesPoint]
   let palette: UsageSeriesPalette
   let machineLabels: [String: String]
+  var emptyTodayMessage = "No usage yet today."
   /// Lowest y, in `menuCoordinateSpace`, that the hover tooltip may reach.
   var tooltipBottomLimit: CGFloat? = nil
 
@@ -35,7 +36,7 @@ struct UsageChartView: View {
     let singleSampleSeries = singleSampleSeries
     return Group {
       if cumulativeSeries.isEmpty {
-        EmptyStateView(message: "Collecting samples for today.")
+        EmptyStateView(message: emptyTodayMessage)
       } else {
         Chart(cumulativeSeries) { point in
           LineMark(
