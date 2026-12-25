@@ -1,4 +1,5 @@
 import json
+import subprocess
 import threading
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -23,7 +24,8 @@ def day(cost, model="opus", machine="m1"):
 
 
 class FakeAgentsview:
-    """Answers like agentsview: only usage since the requested day, only agents that have some."""
+    """Answers like agentsview: only usage since the requested day, and only the agents and
+    machine names that have some."""
 
     def __init__(self, usage, broken=()):
         self.usage = usage
@@ -37,8 +39,13 @@ class FakeAgentsview:
         self.asked.append(since)
         if "discovery" in self.broken:
             raise ReportError("offline")
-        found = [agent for agent in self.usage if self._since(agent, since)]
-        return Discovery(sorted(found), {"m1": "laptop"})
+        found = {agent: self._since(agent, since) for agent in self.usage}
+        machines = {m for days in found.values() for usage in days.values() for m in usage.machines}
+        labels = {"m1": "laptop", "m2": "old laptop"}
+        return Discovery(
+            sorted(agent for agent, days in found.items() if days),
+            {machine: labels[machine] for machine in machines},
+        )
 
     def days(self, agent, since):
         if agent in self.broken:
@@ -143,6 +150,17 @@ def test_usage_that_agentsview_no_longer_has_goes_away_only_inside_the_window(tm
     year = report(source, "2026-12-25T09:00", tmp_path)["views"]["agent"]["year"]
 
     assert totals(year) == {"Claude Code": 8}
+
+
+def test_an_older_machine_keeps_its_name_after_a_30_day_refresh(tmp_path):
+    source = FakeAgentsview(
+        {"claude": {"2026-03-05": day(8, machine="m2"), "2026-12-25": day(1, machine="m1")}}
+    )
+    report(source, "2026-12-25T08:00", tmp_path, year=True)
+
+    year = report(source, "2026-12-25T09:00", tmp_path)["views"]["machine"]["year"]
+
+    assert totals(year) == {"laptop": 1, "old laptop": 8}
 
 
 def test_the_year_is_ready_only_after_a_complete_import_today(tmp_path):
@@ -266,6 +284,17 @@ def test_agentsview_failures_show_their_explanation(tmp_path):
     )
 
     assert result["errors"] == ["archive is locked"]
+
+
+def test_the_reason_a_mise_shim_failed_is_shown_instead_of_its_footer():
+    # What mise 2026.12.15 prints.
+    errors = b"""\
+mise ERROR agentsview is not a valid shim.
+mise ERROR Version: 2026.12.15 linux-x64 (2026-12-21)
+mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+"""
+    result = subprocess.CompletedProcess([], 1, b"", errors)
+    assert vibepulse.failure_reason(result) == "mise ERROR agentsview is not a valid shim."
 
 
 @pytest.mark.parametrize(

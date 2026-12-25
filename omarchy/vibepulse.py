@@ -198,7 +198,12 @@ def json_error_reason(text: str | bytes) -> str | None:
 def failure_reason(result: subprocess.CompletedProcess[bytes]) -> str:
     """Failed commands can print progress lines before the error, or usage help after it."""
     text = (result.stdout + b"\n" + result.stderr).decode(errors="replace")
-    lines = [line.strip() for line in reversed(text.splitlines()) if line.strip()]
+    lines = [
+        line
+        for line in map(str.strip, reversed(text.splitlines()))
+        # mise ends its errors with these, which would hide the reason.
+        if line and "MISE_VERBOSE=1" not in line and not line.startswith("mise ERROR Version:")
+    ]
     reason = (
         next(filter(None, map(json_error_reason, lines)), None)
         or next((line for line in lines if line.lower().startswith("error:")), None)
@@ -598,7 +603,9 @@ def refresh(state: State, source: Any, clock: Clock, *, year: bool) -> list[str]
     since = clock.year_start if year else clock.recent_start
     found = source.discover(since)
     if found.machine_labels:
-        state.machine_labels = found.machine_labels
+        # The command names only the machines in the window, and the year view shows older ones.
+        known = {} if state.source["server"] else state.machine_labels
+        state.machine_labels = known | found.machine_labels
 
     today = clock.today.isoformat()
     oldest = clock.year_start.isoformat()
