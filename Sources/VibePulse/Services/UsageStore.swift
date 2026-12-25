@@ -200,6 +200,7 @@ final class UsageStore: @unchecked Sendable {
         FROM daily_rollups
         WHERE date_key >= ? \(endDateKey == nil ? "" : "AND date_key <= ?");
         """
+      var dates = DateKeyCache(timeZone: timeZone)
       var results: [DailyRollup] = []
       do {
         try withStatement(sql) { statement in
@@ -212,10 +213,7 @@ final class UsageStore: @unchecked Sendable {
               continue
             }
             let rawKey = String(cString: dateKeyCString)
-            guard let normalizedKey = DateHelper.normalizedDateKey(from: rawKey, in: timeZone)
-            else {
-              continue
-            }
+            guard let normalizedKey = dates.normalizedKey(from: rawKey) else { continue }
             if normalizedKey < dateKey || normalizedKey > (endDateKey ?? normalizedKey) {
               continue
             }
@@ -246,6 +244,7 @@ final class UsageStore: @unchecked Sendable {
         FROM model_daily_rollups
         WHERE date_key >= ? \(endDateKey == nil ? "" : "AND date_key <= ?");
         """
+      var dates = DateKeyCache(timeZone: timeZone)
       var results: [ModelDailyRollup] = []
       do {
         try withStatement(sql) { statement in
@@ -259,10 +258,7 @@ final class UsageStore: @unchecked Sendable {
               continue
             }
             let rawKey = String(cString: dateKeyCString)
-            guard let normalizedKey = DateHelper.normalizedDateKey(from: rawKey, in: timeZone)
-            else {
-              continue
-            }
+            guard let normalizedKey = dates.normalizedKey(from: rawKey) else { continue }
             if normalizedKey < dateKey || normalizedKey > (endDateKey ?? normalizedKey) {
               continue
             }
@@ -307,6 +303,7 @@ final class UsageStore: @unchecked Sendable {
         FROM machine_daily_rollups
         WHERE date_key >= ? \(endDateKey == nil ? "" : "AND date_key <= ?");
         """
+      var dates = DateKeyCache(timeZone: timeZone)
       var results: [MachineDailyRollup] = []
       do {
         try withStatement(sql) { statement in
@@ -321,10 +318,7 @@ final class UsageStore: @unchecked Sendable {
               continue
             }
             let rawKey = String(cString: dateCString)
-            guard let normalizedKey = DateHelper.normalizedDateKey(from: rawKey, in: timeZone)
-            else {
-              continue
-            }
+            guard let normalizedKey = dates.normalizedKey(from: rawKey) else { continue }
             if normalizedKey < dateKey || normalizedKey > (endDateKey ?? normalizedKey) {
               continue
             }

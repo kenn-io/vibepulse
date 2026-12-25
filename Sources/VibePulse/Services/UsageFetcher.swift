@@ -143,6 +143,13 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     return data
   }
 
+  // The shared session's cache saves whole requests to disk, including the server token.
+  private static let session: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.urlCache = nil
+    return URLSession(configuration: configuration)
+  }()
+
   // Refresh workers use a synchronous fetching contract on background threads.
   private static func loadRequest(
     _ request: URLRequest, cancellation: RefreshCancellation?
@@ -150,7 +157,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     if cancellation?.isCancelled == true { throw CancellationError() }
     let result = OSAllocatedUnfairLock<Result<Data, Error>?>(initialState: nil)
     let finished = DispatchSemaphore(value: 0)
-    let task = URLSession.shared.dataTask(with: request) { data, response, error in
+    let task = session.dataTask(with: request) { data, response, error in
       let value: Result<Data, Error>
       if let error {
         value = .failure(error)
@@ -324,87 +331,26 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
 
   private func runCommand(_ arguments: [String], context: UsageDateContext) throws -> Data {
     if context.cancellation?.isCancelled == true { throw CancellationError() }
-    let (executableURL, resolvedArguments) =
+    let (executable, resolvedArguments) =
       try resolveCommand(arguments: arguments, agentsviewPath: context.agentsviewPath)
-    let process = Process()
-    process.executableURL = executableURL
-    process.arguments = resolvedArguments
-    process.environment = buildEnvironment()
-
-    let outputPipe = Pipe()
-    let errorPipe = Pipe()
-    process.standardOutput = outputPipe
-    process.standardError = errorPipe
-
-    try process.run()
-
-    // Drain both pipes concurrently. Reading stdout to EOF before stderr
-    // deadlocks once the child writes more than the pipe buffer (~64 KB on
-    // macOS) to stderr — agentsview's full-resync progress output after a
-    // dataVersion bump exceeds that and would otherwise hang the refresh
-    // until the app is relaunched.
-    var data = Data()
-    var errorData = Data()
-    let group = DispatchGroup()
-    group.enter()
-    DispatchQueue.global(qos: .userInitiated).async {
-      data = outputPipe.fileHandleForReading.readDataToEndOfFile()
-      group.leave()
-    }
-    group.enter()
-    DispatchQueue.global(qos: .userInitiated).async {
-      errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-      group.leave()
-    }
-    group.enter()
-    DispatchQueue.global(qos: .userInitiated).async {
-      process.waitUntilExit()
-      group.leave()
-    }
-
-    // Return as soon as the command is stopped, without waiting for a child it left behind
-    // to close the pipes.
-    let finishedOrStopped = DispatchSemaphore(value: 0)
-    group.notify(queue: .global(qos: .userInitiated)) { finishedOrStopped.signal() }
-    let stop: () -> Void = {
-      Self.terminate(process)
-      finishedOrStopped.signal()
-    }
-    let wait = {
-      finishedOrStopped.wait(
-        timeout: .now() + .seconds(Self.commandTimeLimitMinutes * 60))
-    }
-    let result = context.cancellation?.withStopAction(stop, wait) ?? wait()
-    if context.cancellation?.isCancelled == true { throw CancellationError() }
-    if result == .timedOut {
-      Self.terminate(process)
+    let output: CommandRunner.Output
+    do {
+      output = try CommandRunner.run(
+        executable, arguments: resolvedArguments,
+        timeLimitSeconds: Self.commandTimeLimitMinutes * 60,
+        cancellation: context.cancellation)
+    } catch is CommandRunner.TimedOut {
       throw FetchError.commandTimedOut
     }
-
-    guard process.terminationStatus == 0 else {
-      let output = String(data: data, encoding: .utf8) ?? ""
-      let errorOutput = String(data: errorData, encoding: .utf8) ?? ""
-      let combined =
-        [output, errorOutput].filter { !$0.isEmpty }
-        .joined(separator: "\n")
-      throw FetchError.commandFailed(combined)
-    }
-
-    return data
-  }
-
-  private static func terminate(_ process: Process) {
-    process.terminate()
-    DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
-      if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-    }
+    guard output.status == 0 else { throw FetchError.commandFailed(output.combinedText) }
+    return output.standardOutput
   }
 
   private func resolveCommand(
     arguments: [String], agentsviewPath: String
-  ) throws -> (URL, [String]) {
+  ) throws -> (String, [String]) {
     guard let first = arguments.first, first == "agentsview" else {
-      return (URL(fileURLWithPath: "/usr/bin/env"), arguments)
+      return ("/usr/bin/env", arguments)
     }
 
     let override = agentsviewPath
@@ -417,70 +363,16 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
         throw FetchError.agentsviewPathIsFolder(override)
       }
       if FileManager.default.isExecutableFile(atPath: override) {
-        return (
-          URL(fileURLWithPath: override),
-          Array(arguments.dropFirst())
-        )
+        return (override, Array(arguments.dropFirst()))
       }
       throw FetchError.agentsviewNotFound(override)
     }
 
-    if let resolved = Self.resolveAgentsviewExecutable() {
-      return (
-        URL(fileURLWithPath: resolved),
-        Array(arguments.dropFirst())
-      )
+    if let resolved = CommandRunner.findExecutable("agentsview") {
+      return (resolved, Array(arguments.dropFirst()))
     }
 
     throw FetchError.agentsviewNotFound(nil)
-  }
-
-  static func resolveAgentsviewExecutable(
-    home: String = FileManager.default.homeDirectoryForCurrentUser.path,
-    environment: [String: String] = ProcessInfo.processInfo.environment
-  ) -> String? {
-    let paths = buildSearchPaths(home: home, environment: environment)
-    for directory in paths {
-      let path =
-        (directory as NSString).appendingPathComponent("agentsview")
-      if FileManager.default.isExecutableFile(atPath: path) {
-        return path
-      }
-    }
-
-    return nil
-  }
-
-  private func buildEnvironment() -> [String: String] {
-    var environment = ProcessInfo.processInfo.environment
-    environment["PATH"] = Self.buildSearchPaths().joined(separator: ":")
-    return environment
-  }
-
-  private static func buildSearchPaths(
-    home: String = FileManager.default.homeDirectoryForCurrentUser.path,
-    environment: [String: String] = ProcessInfo.processInfo.environment
-  ) -> [String] {
-    let defaultPaths = [
-      "\(home)/.local/share/mise/shims",
-      "\(home)/.local/bin",
-      "/usr/local/bin",
-      "/opt/homebrew/bin",
-      "/usr/bin",
-      "/bin",
-      "/usr/sbin",
-      "/sbin",
-    ]
-    let existing =
-      environment["PATH"]?
-      .split(separator: ":").map(String.init) ?? []
-    var combined: [String] = []
-    for path in defaultPaths + existing {
-      if !combined.contains(path) {
-        combined.append(path)
-      }
-    }
-    return combined
   }
 
   static func parseDiscoveredAgents(data: Data) throws -> [UsageAgent] {

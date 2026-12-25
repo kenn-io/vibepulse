@@ -84,6 +84,26 @@ final class ServerAuthenticationTests: XCTestCase {
     XCTAssertTrue(error is CancellationError, "Unexpected error: \(error)")
   }
 
+  func testServerRequestsDoNotUseTheSharedCache() throws {
+    // The shared cache holds a fresh answer, and nothing listens on this port. Only a request
+    // that uses that cache can succeed.
+    let server = "http://127.0.0.1:1"
+    let url = try UsageFetcher.makeMachinesURL(configuredURL: server)
+    let response = try XCTUnwrap(
+      HTTPURLResponse(
+        url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+        headerFields: ["Cache-Control": "max-age=3600"]))
+    let request = URLRequest(url: url)
+    URLCache.shared.storeCachedResponse(
+      CachedURLResponse(response: response, data: Data(#"{"machine_labels":{}}"#.utf8)),
+      for: request)
+    defer { URLCache.shared.removeCachedResponse(for: request) }
+    XCTAssertNotNil(URLCache.shared.cachedResponse(for: request))
+
+    XCTAssertThrowsError(
+      try UsageFetcher().fetchMachineLabels(using: UsageDateContext(serverURL: server)))
+  }
+
   func testUsageAndMachineRequestsCarryTheCapturedToken() throws {
     var requests: [URLRequest] = []
     let fetcher = UsageFetcher(requestLoader: { request in

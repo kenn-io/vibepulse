@@ -91,6 +91,7 @@ final class AppModel: ObservableObject {
     }
   }
 
+  let limits: LimitsModel
   private let defaults: UserDefaults
   private let serverTokens: ServerTokenStoring
   private let agentPreferences: AgentPreferences
@@ -112,6 +113,13 @@ final class AppModel: ObservableObject {
   // Agents whose part of the last year import failed. The year view retries only these.
   private var failedYearAgents: Set<UsageAgent> = []
   private var pendingRefresh: (now: Date, refreshHistory: Bool)?
+  private struct Source: Equatable {
+    let agentsviewPath: String
+    let serverURL: String
+    let serverToken: String
+  }
+  /// The source of the stored history. Nil when that is unknown, so the history must be cleared.
+  private var storedSource: Source?
   private var sourceNeedsInvalidation = false
   private var sourceEditPause: Task<Void, Never>?
   private let typingPause: @Sendable () async -> Void
@@ -132,6 +140,7 @@ final class AppModel: ObservableObject {
     }
   ) {
     self.defaults = defaults
+    limits = LimitsModel(defaults: defaults)
     self.typingPause = typingPause
     self.serverTokens = serverTokens
     self.fetcher = fetcher
@@ -221,6 +230,7 @@ final class AppModel: ObservableObject {
       },
     ]
 
+    storedSource = sourceNeedsInvalidation ? nil : currentSource
     let initialContext = UsageDateContext()
     if !sourceNeedsInvalidation,
       !timezoneRefreshState.shouldInvalidateCurrentDay(
@@ -267,6 +277,7 @@ final class AppModel: ObservableObject {
   }
 
   func refreshNow(now: Date = Date(), refreshHistory: Bool = true) {
+    limits.refresh()
     // Keep the newest request and any explicit request for history. Repeated menu
     // opens while busy need one follow-up, not one request per open or no request.
     pendingRefresh = (now, refreshHistory || (pendingRefresh?.refreshHistory ?? false))
@@ -285,13 +296,22 @@ final class AppModel: ObservableObject {
 
   private func sourceConfigurationChanged() {
     sourceConfigurationGeneration += 1
-    sourceNeedsInvalidation = true
-    defaults.set(true, forKey: DefaultsKey.sourceNeedsInvalidation)
+    sourceNeedsInvalidation = storedSource != currentSource
+    defaults.set(sourceNeedsInvalidation, forKey: DefaultsKey.sourceNeedsInvalidation)
     clearPublishedUsage()
+    // An edit that was undone before it took effect gets its history back.
+    reloadFromStoreIfTimezoneReady()
     refreshCancellation.cancel()
     sourceEditPause?.cancel()
     sourceEditPause = Task { [typingPause] in await typingPause() }
     refreshNow(refreshHistory: false)
+  }
+
+  private var currentSource: Source {
+    Source(
+      agentsviewPath: Self.trimmed(agentsviewPath),
+      serverURL: UsageFetcher.normalizedServerURL(agentsviewServerURL),
+      serverToken: agentsviewServerToken)
   }
 
   /// Settings change on every keystroke, so a refresh waits until typing pauses.
@@ -360,6 +380,8 @@ final class AppModel: ObservableObject {
       let invalidationContext = UsageDateContext(
         now: now, timeZone: context.timeZone,
         includesYear: sourceNeedsInvalidation || context.includesYear)
+      let source = currentSource
+      if sourceNeedsInvalidation { storedSource = nil }
       let invalidation = await Task.detached(priority: .userInitiated) {
         [combinedStore, nonAutomatedStore] in
         Result {
@@ -372,6 +394,7 @@ final class AppModel: ObservableObject {
       guard refreshContextIsCurrent(context, sourceGeneration: sourceGeneration) else { return }
       do {
         try invalidation.get()
+        storedSource = source
         sourceNeedsInvalidation = false
         defaults.set(false, forKey: DefaultsKey.sourceNeedsInvalidation)
       } catch {
@@ -479,6 +502,12 @@ final class AppModel: ObservableObject {
   }
 
   private func publishMachineLabels(_ labels: MachineLabels) {
+    var labels = labels
+    // The CLI names only the machines in the requested window, and the year view shows older ones.
+    if labels.serverURL.isEmpty, let known = machineLabelSnapshot, known.serverURL.isEmpty {
+      labels = MachineLabels(
+        serverURL: "", labels: known.labels.merging(labels.labels) { _, new in new })
+    }
     machineLabelSnapshot = labels
     defaults.set(try? JSONEncoder().encode(labels), forKey: DefaultsKey.machineLabels)
   }
@@ -596,10 +625,11 @@ final class AppModel: ObservableObject {
       since: sinceKey,
       through: context.todayKey,
       timeZone: context.timeZone)
+    var dates = DateKeyCache(timeZone: context.timeZone)
     dailySeries = rollups.compactMap { rollup in
       guard
         tools.contains(rollup.tool),
-        let date = DateHelper.date(fromKey: rollup.dateKey, in: context.timeZone)
+        let date = dates.date(fromKey: rollup.dateKey)
       else {
         return nil
       }
@@ -669,8 +699,9 @@ final class AppModel: ObservableObject {
       totalsByDateAndModel[key, default: 0] += rollup.totalCost
     }
 
+    var dates = DateKeyCache(timeZone: timeZone)
     return totalsByDateAndModel.compactMap { key, totalCost in
-      guard let date = DateHelper.date(fromKey: key.dateKey, in: timeZone) else {
+      guard let date = dates.date(fromKey: key.dateKey) else {
         return nil
       }
       return UsageSeriesPoint(series: .model(key.modelName), date: date, cost: totalCost)

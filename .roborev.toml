@@ -39,6 +39,17 @@ Invariants to check (docs/design/dynamic-agent-discovery.md):
 - UsageStore.migrate() upgrades existing user databases in place (CREATE TABLE IF NOT EXISTS,
   ADD COLUMN, PRAGMA user_version). Schema changes must keep that upgrade path.
 
+Subscription limits (docs/design/subscription-limits.md):
+- Off by default, per provider. With a provider off, its tool never runs and nothing is read.
+- VibePulse runs `claude`, `codex` and `agy` and lets them use their own logins. It must never read,
+  copy or refresh a login or token. Reading the usage section of ~/.claude.json is intended.
+- Checking a limit must not use any of it. A tool that spends a model turn is not asked again.
+- Limits and spend are independent: a slow or failing provider must not delay or break the other
+  providers or spend. A LimitProvider and a UsageAgent are never matched by name.
+- Missing usage is never shown as 0% or 100%. A failed read keeps the last numbers with their age;
+  numbers from before a reset are not shown.
+- Limit readings are kept in memory only.
+
 Updates (docs/design/sparkle-auto-updates.md):
 - `swift run` builds have no Info.plist, so the updater is intentionally unavailable there.
 - The single-item appcast limits key rotation; the design doc records this and defers a

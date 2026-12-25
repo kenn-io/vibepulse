@@ -159,3 +159,29 @@ enum DateHelper {
     return formatter
   }
 }
+
+/// Converts each distinct date once. A year of stored usage has thousands of rows but only a few
+/// hundred dates, and parsing one is slow.
+struct DateKeyCache {
+  let timeZone: TimeZone
+  private var normalizedKeys: [String: String?] = [:]
+  private var dates: [String: Date?] = [:]
+
+  init(timeZone: TimeZone) {
+    self.timeZone = timeZone
+  }
+
+  mutating func normalizedKey(from raw: String) -> String? {
+    if let known = normalizedKeys[raw] { return known }
+    let key = DateHelper.normalizedDateKey(from: raw, in: timeZone)
+    normalizedKeys[raw] = .some(key)
+    return key
+  }
+
+  mutating func date(fromKey key: String) -> Date? {
+    if let known = dates[key] { return known }
+    let date = DateHelper.date(fromKey: key, in: timeZone)
+    dates[key] = .some(date)
+    return date
+  }
+}
