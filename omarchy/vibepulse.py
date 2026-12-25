@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import http.client
 import json
 import math
 import os
@@ -32,7 +33,7 @@ from datetime import date, datetime, timedelta
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 MINIMUM_VISIBLE_COST = 0.0001
 STATE_VERSION = 1
@@ -259,7 +260,7 @@ def system_timezone() -> str:
             return "UTC"
     try:
         ZoneInfo(name)
-    except (ValueError, OSError):
+    except (ZoneInfoNotFoundError, ValueError, OSError):
         return "UTC"
     return name
 
@@ -488,13 +489,18 @@ class ServerSource:
             with urllib.request.urlopen(request, timeout=SERVER_TIME_LIMIT) as response:
                 data = response.read()
         except urllib.error.HTTPError as error:
-            reason = json_error_reason(error.read())
+            reason = None
+            # The status is still worth showing when its explanation is cut off.
+            with contextlib.suppress(OSError, http.client.HTTPException):
+                reason = json_error_reason(error.read())
             detail = f": {reason}" if reason else "."
             raise ReportError(f"The server returned HTTP {error.code}{detail}") from error
         except (OSError, ValueError) as error:
             cause = getattr(error, "reason", error)
             reason = getattr(cause, "strerror", None) or cause
             raise ReportError(f"The AgentsView server can't be reached: {reason}") from error
+        except http.client.HTTPException as error:
+            raise ReportError(f"Reading from the AgentsView server failed: {error}") from error
         # Every route used here answers with an object. A login or proxy page does not.
         if not data.lstrip().startswith(b"{"):
             raise ReportError("The server address doesn't seem to be an AgentsView server.")
@@ -626,6 +632,10 @@ def refresh(state: State, source: Any, clock: Clock, *, year: bool) -> list[str]
             del state.days[agent]
         if today in result:
             spent_today[agent] = result[today]
+        else:
+            # Its earlier samples would still count toward a model or machine it shares.
+            for sample in state.samples:
+                sample.agents.pop(agent, None)
     if spent_today or state.samples:
         state.samples.append(Sample(clock.now, spent_today))
     if not errors:

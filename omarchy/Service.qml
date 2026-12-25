@@ -19,6 +19,18 @@ Item {
     includeAutomated: settings.includeAutomated,
     hiddenAgents: settings.hiddenAgents
   }) : ""
+  // Stands for the timezone, which decides what counts as a day. QML sees a new one at once, but
+  // sends no signal.
+  property int utcOffset: new Date().getTimezoneOffset()
+  // What a report depends on. A report for any other context is not shown.
+  readonly property string context: usageSettings === "" ? "" : usageSettings + utcOffset
+  // The numbers of another source are never shown, not even while the new one is read.
+  readonly property string source: settings ? JSON.stringify({
+    agentsviewPath: settings.agentsviewPath,
+    server: settings.server,
+    includeAutomated: settings.includeAutomated,
+    utcOffset: utcOffset
+  }) : ""
   readonly property int refreshSeconds:
     ({ "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 })[settings ? settings.refreshInterval : ""] || 900
 
@@ -36,10 +48,16 @@ Item {
   property var pending: null
   property real lastRefresh: 0
 
-  onUsageSettingsChanged: {
-    if (usageSettings === "") return
+  onSourceChanged: {
+    report = null
+    error = ""
+  }
+
+  onContextChanged: {
+    if (context === "") return
     // Stored usage shows at once. The helper has none for a source it has not read before.
-    enqueue({ cached: true, year: false })
+    if (current) process.running = false // finish() then starts with the stored usage.
+    else start({ cached: true, year: false })
     refresh(false)
   }
 
@@ -57,38 +75,46 @@ Item {
   }
 
   function enqueue(job) {
-    job.settings = usageSettings
     // Repeated opens while busy need one follow-up, which keeps an explicit request for the year.
-    if (current) {
-      pending = { cached: job.cached && !(pending && !pending.cached), year: job.year || !!(pending && pending.year), settings: job.settings }
-      if (current.settings !== usageSettings) process.running = false
-      return
-    }
+    if (current) pending = { cached: false, year: job.year || !!(pending && pending.year) }
+    else start(job)
+  }
+
+  function start(job) {
+    job.context = context
     current = job
-    process.command = ["python3", helper, "usage", "--config", job.settings]
+    process.command = ["python3", helper, "usage", "--config", usageSettings]
       .concat(job.cached ? ["--cached"] : [], job.year ? ["--year"] : [])
     process.running = true
   }
 
   function finish(output) {
+    // Before `current` is cleared, so that a new timezone queues its refresh behind this job.
+    utcOffset = new Date().getTimezoneOffset()
     var job = current
     current = null
-    if (job.settings === usageSettings) {
-      var result
-      try {
-        result = JSON.parse(output)
-      } catch (e) {
-        result = { error: { message: "VibePulse's helper stopped unexpectedly." } }
-      }
-      if (result.error) {
-        error = String(result.error.message)
-      } else {
-        report = result
-        if (!job.cached) error = result.errors.join("\n")
-        // The day changed since the year was read.
-        if (!job.cached && !job.year && view === "year" && !result.yearReady && !pending)
-          pending = { cached: false, year: true, settings: usageSettings }
-      }
+    if (context === "") {
+      pending = null
+      return
+    }
+    if (job.context !== context) {
+      start({ cached: true, year: false })
+      return
+    }
+    var result
+    try {
+      result = JSON.parse(output)
+    } catch (e) {
+      result = { error: { message: "VibePulse's helper stopped unexpectedly." } }
+    }
+    if (result.error) {
+      error = String(result.error.message)
+    } else {
+      report = result
+      if (!job.cached) error = result.errors.join("\n")
+      // The day changed since the year was read.
+      if (!job.cached && !job.year && view === "year" && !result.yearReady && !pending)
+        pending = { cached: false, year: true }
     }
     var next = pending
     pending = null
@@ -108,6 +134,7 @@ Item {
     repeat: true
     running: root.usageSettings !== ""
     onTriggered: {
+      root.utcOffset = new Date().getTimezoneOffset()
       var now = Date.now()
       if (now - root.lastRefresh >= root.refreshSeconds * 1000 || root.lastRefresh > now
           || new Date(now).toDateString() !== new Date(root.lastRefresh).toDateString())

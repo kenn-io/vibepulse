@@ -65,10 +65,14 @@ PanelKeyCatcher {
         width: parent.width
         title: root.chart ? Format.money(root.chart.total, 2, root.locale) : "VibePulse"
         meta: {
-          if (!root.report || !root.report.updatedAt) return root.service && root.service.refreshing ? strings.t("loading") : ""
+          var refreshing = !!root.service && root.service.refreshing
+          if (!root.report || !root.report.updatedAt) return refreshing ? strings.t("loading") : ""
+          // Until the year has been read, its total covers only part of it.
+          var partial = root.view === "year" && !root.report.yearReady
+          if (partial && refreshing) return strings.t("year.loading")
           var at = new Date(root.report.updatedAt * 1000)
           var today = at.toDateString() === new Date().toDateString()
-          return strings.t("updated").arg(root.locale.toString(at, today ? "HH:mm" : "MMM d, HH:mm"))
+          return strings.t(partial ? "year.partial" : "updated").arg(root.locale.toString(at, today ? "HH:mm" : "MMM d, HH:mm"))
         }
         foreground: root.foreground
         iconComponent: Component {

@@ -150,20 +150,34 @@ def test_an_exhausted_antigravity_limit_is_shown_from_its_text_row():
     ]
 
 
-def test_input_stays_open_until_the_tool_answers():
-    # Like `codex app-server`: prints other messages first, and stops when its input closes.
+def test_input_stays_open_until_the_tool_answers(tmp_path):
+    # Like `codex app-server`: prints other messages first, and stops when its input closes, even
+    # with an answer pending. It answers only once the caller has seen the first message.
     tool = """\
-import sys
+import os, select, sys
+seen = os.open(sys.argv[1], os.O_RDWR)
 question = sys.stdin.readline().strip()
 print("starting", flush=True)
+select.select([seen, sys.stdin], [], [])
+if select.select([sys.stdin], [], [], 0)[0]:
+    sys.exit("input closed too early")
 print("answer to", question, flush=True)
 print("closed" if sys.stdin.read() == "" else "more input")
 """
+    seen = tmp_path / "seen"
+    os.mkfifo(seen)
+
+    def is_answered(output):
+        if b"answer" in output:
+            return True
+        seen.write_bytes(b"1")
+        return False
+
     result = vibepulse.run_tool(
-        [sys.executable, "-c", tool],
+        [sys.executable, "-c", tool, str(seen)],
         time_limit=60,
         request=b"limits\n",
-        is_answered=lambda output: b"answer" in output,
+        is_answered=is_answered,
     )
     assert result.stdout == b"starting\nanswer to limits\nclosed\n"
 

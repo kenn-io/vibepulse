@@ -97,6 +97,20 @@ def test_today_climbs_through_the_samples_taken_today(tmp_path):
     assert series(today) == {"Claude Code": [1, 3], "Codex": [0, 2]}
 
 
+@pytest.mark.parametrize("left", [{}, {"2026-12-24": day(9)}], ids=["removed", "none-today"])
+def test_spend_that_agentsview_drops_today_leaves_a_shared_machine(tmp_path, left):
+    source = FakeAgentsview({"claude": {"2026-12-25": day(5)}, "codex": {"2026-12-25": day(2)}})
+    report(source, "2026-12-25T08:00", tmp_path)
+    source.usage["claude"] = left
+
+    dropped = report(source, "2026-12-25T09:00", tmp_path)["views"]
+    source.usage["claude"] = {"2026-12-25": day(1)}
+    regained = report(source, "2026-12-25T10:00", tmp_path)["views"]
+
+    assert series(dropped["machine"]["today"]) == {"laptop": [2, 2]}
+    assert series(regained["agent"]["today"]) == {"Claude Code": [0, 0, 1], "Codex": [2, 2, 2]}
+
+
 def test_a_failing_agent_keeps_its_numbers_and_the_others_update(tmp_path):
     source = FakeAgentsview({"claude": {"2026-12-25": day(1)}, "codex": {"2026-12-25": day(2)}})
     report(source, "2026-12-25T08:00", tmp_path)
@@ -204,6 +218,15 @@ def test_the_year_is_twelve_calendar_months(today, start):
     assert clock(today).year_start == start
 
 
+@pytest.mark.parametrize(
+    ("setting", "timezone"),
+    [(":Asia/Tokyo", "Asia/Tokyo"), ("UTC0", "UTC"), ("/etc/localtime", "UTC")],
+)
+def test_a_timezone_setting_that_is_not_a_known_name_means_utc(monkeypatch, setting, timezone):
+    monkeypatch.setenv("TZ", setting)
+    assert vibepulse.system_timezone() == timezone
+
+
 def test_reports_accept_both_ways_agentsview_writes_money():
     row = {
         "date": "2026-12-25",
@@ -266,7 +289,9 @@ def server():
                 self.send_header("Location", f"http://localhost:{self.server.server_port}/other")
                 self.end_headers()
                 return
-            self.send_response(200)
+            self.send_response(500 if self.path.startswith("/cut/500") else 200)
+            if self.path.startswith("/cut"):
+                self.send_header("Content-Length", "1000")
             self.end_headers()
             self.wfile.write(b'{"daily":[],"machine_labels":{"m1":"studio"}}')
 
@@ -313,6 +338,14 @@ def test_a_redirect_does_not_carry_the_token(server, token_file):
     source.days("claude", date(2026, 12, 1))
 
     assert [authorization for _, authorization in requests] == ["Bearer secret", None]
+
+
+@pytest.mark.parametrize(("path", "message"), [("/cut", "server failed"), ("/cut/500", "HTTP 500")])
+def test_an_answer_that_is_cut_off_fails_like_any_other(server, path, message):
+    url, _ = server
+    source = vibepulse.ServerSource(Config(server=url + path), TIMEZONE)
+    with pytest.raises(ReportError, match=message):
+        source.days("claude", date(2026, 12, 1))
 
 
 def test_a_token_is_not_sent_unencrypted_to_another_computer(token_file):
