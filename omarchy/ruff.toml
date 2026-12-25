@@ -1,0 +1,7 @@
+line-length = 100
+target-version = "py312"
+
+[lint]
+extend-select = ["B", "I", "UP", "SIM", "RET"]
+# The palettes read better as text.
+ignore = ["SIM905"]

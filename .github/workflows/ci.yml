@@ -25,3 +25,22 @@ jobs:
 
       - name: Test
         run: swift test
+
+  omarchy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint
+        run: |
+          pipx run ruff==0.17.8 check omarchy
+          pipx run ruff==0.17.8 format --check omarchy
+
+      - name: Test
+        run: |
+          pipx run pytest==9.2.0 omarchy/tests
+          node --test omarchy/tests/format.test.mjs

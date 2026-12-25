@@ -28,6 +28,9 @@ without a subscription. Open it to chart that spend over time.
   <img src="docs/screenshots/vibepulse_today.png" width="367" alt="VibePulse open from the menu bar, charting today's cumulative spend for Claude Code and Codex">
 </p>
 
+On Linux, the [Omarchy bar plugin](omarchy/README.md) shows the same spend and
+what is left of your subscriptions.
+
 ## What you can do
 
 - **Watch today's spend.** The Today view shows cumulative spend over the day.
