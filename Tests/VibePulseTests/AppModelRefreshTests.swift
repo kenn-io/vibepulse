@@ -522,6 +522,23 @@ final class AppModelRefreshTests: XCTestCase {
   }
 
   @MainActor
+  func testAnUnreachableServerIsReportedOnce() async throws {
+    for includeAutomated in [true, false] {
+      let model = AppModel(
+        defaults: try makeDefaults(
+          serverURL: "https://example.com", includeAutomated: includeAutomated),
+        store: try UsageStore(path: ":memory:"),
+        nonAutomatedStore: try UsageStore(path: ":memory:"), serverTokens: MemoryServerTokens(),
+        fetcher: UsageFetcher(requestLoader: { _ in
+          throw UsageFetcher.FetchError.serverFailed(status: 502, reason: nil)
+        }), typingPause: {})
+      await finishRefresh(model)
+
+      XCTAssertEqual(model.statusMessage, "Server returned HTTP 502.")
+    }
+  }
+
+  @MainActor
   private func makeDefaults(serverURL: String, includeAutomated: Bool) throws -> UserDefaults {
     let suite = "VibePulseTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

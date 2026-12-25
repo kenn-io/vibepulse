@@ -37,6 +37,8 @@ struct MenuContentView: View {
           historySeries: visibleDailySeries,
           palette: palette,
           machineLabels: model.machineLabels,
+          isTodayLoaded: model.lastUpdated.map { $0 >= model.chartDateContext.startOfToday }
+            ?? false,
           tooltipBottomLimit: menuHeight.map { $0 - 8 }
         )
         // The hover tooltip hangs below the chart, over the legend.

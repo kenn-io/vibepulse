@@ -76,7 +76,8 @@ final class AppModel: ObservableObject {
       reloadFromStoreIfTimezoneReady()
     }
   }
-  private var effectiveIncludeAutomated: Bool {
+  /// The local CLI always includes automated sessions, whatever was chosen for a server.
+  var effectiveIncludeAutomated: Bool {
     agentsviewServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       || includeAutomatedSessions
   }
@@ -390,6 +391,7 @@ final class AppModel: ObservableObject {
       context.serverURL.isEmpty ? [true] : [effectiveIncludeAutomated, !effectiveIncludeAutomated]
     var succeeded: [UsageRefreshResult] = []
     var errors: [String] = []
+    var failedScopeReason: String?
     var failedAgents: Set<UsageAgent> = []
     for includeAutomated in scopes {
       let service = includeAutomated ? refreshService : nonAutomatedRefreshService
@@ -410,7 +412,7 @@ final class AppModel: ObservableObject {
       switch report {
       case .success(let result):
         succeeded.append(result)
-        errors += result.importErrors
+        for error in result.importErrors where !errors.contains(error) { errors.append(error) }
         failedAgents.formUnion(result.failedAgents)
         if let labels = result.machineLabels { publishMachineLabels(labels) }
         // Keep the other scope's agents until its discovery has completed.
@@ -425,8 +427,14 @@ final class AppModel: ObservableObject {
           reloadFromStore(context: UsageDateContext())
         }
       case .failure(let error):
-        errors.append(
-          (includeAutomated ? "" : "Without automated sessions: ") + error.localizedDescription)
+        let reason = error.localizedDescription
+        if reason == failedScopeReason {
+          // Both reports failed for the same reason, such as an unreachable server.
+          errors = [reason]
+        } else {
+          errors.append((includeAutomated ? "" : "Without automated sessions: ") + reason)
+        }
+        failedScopeReason = reason
       }
     }
     if !succeeded.isEmpty {
@@ -530,8 +538,8 @@ final class AppModel: ObservableObject {
 
   private func showWelcomeIfNeeded() {
     if !defaults.bool(forKey: DefaultsKey.welcomeKey) {
-      welcomeWindowController.show(model: self) {
-        self.defaults.set(true, forKey: DefaultsKey.welcomeKey)
+      welcomeWindowController.show(model: self) { [self] in
+        defaults.set(true, forKey: DefaultsKey.welcomeKey)
       }
     }
   }

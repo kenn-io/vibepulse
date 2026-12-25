@@ -32,10 +32,15 @@ struct SettingsView: View {
   private var dataSourcesSection: some View {
     settingsSection("Data Sources") {
       VStack(alignment: .leading, spacing: 10) {
-        Toggle("Include automated sessions", isOn: $model.includeAutomatedSessions)
-          .toggleStyle(.checkbox)
-          .disabled(
-            model.agentsviewServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        Toggle(
+          "Include automated sessions",
+          isOn: Binding(
+            get: { model.effectiveIncludeAutomated },
+            set: { model.includeAutomatedSessions = $0 })
+        )
+        .toggleStyle(.checkbox)
+        .disabled(
+          model.agentsviewServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         if model.agentsviewServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           helperText(
             "The local CLI always includes automated sessions. Connect to an AgentsView server to filter them."
@@ -54,6 +59,8 @@ struct SettingsView: View {
                 .controlSize(.small)
               helperText("Discovering local agents…")
             }
+          } else if let error = model.statusMessage {
+            helperText("Could not look for agents. \(error)")
           } else {
             helperText("No agents with priced usage were found in the \(discoveryPeriod).")
           }
