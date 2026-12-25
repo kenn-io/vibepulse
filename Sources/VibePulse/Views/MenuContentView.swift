@@ -7,6 +7,7 @@ struct MenuContentView: View {
   private var chartMode: ChartMode { model.chartMode }
   @State private var aggregationMode: UsageAggregationMode = .agent
   @State private var menuHeight: CGFloat?
+  @State private var surroundingHeight: CGFloat = 0
 
   private let legendRowHeight: CGFloat = 28
   private let legendRowSpacing: CGFloat = 8
@@ -15,48 +16,60 @@ struct MenuContentView: View {
     let palette = seriesPalette
 
     return VStack(alignment: .leading, spacing: 12) {
-      header
-      totalSection
-      if let warning = model.databaseWarning {
-        Text(warning)
+      VStack(alignment: .leading, spacing: 12) {
+        header
+        totalSection
+        if let warning = model.databaseWarning {
+          Text(warning)
+            .font(.caption)
+            .foregroundColor(.red)
+        }
+        selectorControls
+
+        Text(chartCaption)
           .font(.caption)
-          .foregroundColor(.red)
+          .foregroundColor(.secondary)
+
+        UsageChartView(
+          mode: chartMode,
+          dateContext: model.chartDateContext,
+          cumulativeSeries: visibleCumulativeSeries,
+          historySeries: visibleDailySeries,
+          palette: palette,
+          machineLabels: model.machineLabels,
+          tooltipBottomLimit: menuHeight.map { $0 - 8 }
+        )
+        // The hover tooltip hangs below the chart, over the legend.
+        .zIndex(1)
+
+        totalsBreakdown(palette: palette)
+
+        if let status = model.statusMessage {
+          Text(status)
+            .font(.caption)
+            .foregroundColor(.red)
+            .lineLimit(4)
+            // Without this, the menu window sizes the text to one line.
+            .fixedSize(horizontal: false, vertical: true)
+            .help(status)
+        }
       }
-      selectorControls
-
-      Text(chartCaption)
-        .font(.caption)
-        .foregroundColor(.secondary)
-
-      UsageChartView(
-        mode: chartMode,
-        dateContext: model.chartDateContext,
-        cumulativeSeries: visibleCumulativeSeries,
-        historySeries: visibleDailySeries,
-        palette: palette,
-        machineLabels: model.machineLabels,
-        tooltipBottomLimit: menuHeight.map { $0 - 8 }
-      )
-      // The hover tooltip hangs below the chart, over the legend.
+      .background(SurroundingHeightReader())
+      // The chart tooltip can reach past the legend.
       .zIndex(1)
 
-      totalsBreakdown(palette: palette)
+      LimitsSectionView(limits: model.limits, maximumHeight: heightLeftForLimits)
 
-      if let status = model.statusMessage {
-        Text(status)
-          .font(.caption)
-          .foregroundColor(.red)
-          .lineLimit(4)
-          .help(status)
+      VStack(alignment: .leading, spacing: 12) {
+        Divider()
+
+        if let update = updaterController.pendingUpdate {
+          updateRow(update)
+        }
+
+        controls
       }
-
-      Divider()
-
-      if let update = updaterController.pendingUpdate {
-        updateRow(update)
-      }
-
-      controls
+      .background(SurroundingHeightReader())
     }
     .padding(12)
     .background(
@@ -65,10 +78,19 @@ struct MenuContentView: View {
       }
     )
     .onPreferenceChange(MenuHeightKey.self) { menuHeight = $0 }
+    .onPreferenceChange(SurroundingHeightKey.self) { surroundingHeight = $0 }
     .coordinateSpace(name: UsageChartView.menuCoordinateSpace)
     .frame(width: 360)
     .background(Color(nsColor: .windowBackgroundColor))
     .background(MenuWindowObserver { model.refreshNow(refreshHistory: false) })
+  }
+
+  /// The buttons at the bottom must stay on the screen, whatever else the menu is showing.
+  private var heightLeftForLimits: CGFloat {
+    // Padding, the divider and the gaps around the limits, and the gap below the menu bar.
+    let spacing: CGFloat = 80
+    let screen = NSScreen.main?.visibleFrame.height ?? 900
+    return max(screen - surroundingHeight - spacing, 0)
   }
 
   private var selectorControls: some View {
@@ -155,7 +177,7 @@ struct MenuContentView: View {
       totalsGrid(palette: palette)
     }
     .scrollIndicators(
-      toolBreakdown.count > UsageLegendLayout.maximumVisibleItems ? .visible : .hidden
+      toolBreakdown.count > maximumLegendItems ? .visible : .hidden
     )
     .frame(height: legendHeight)
   }
@@ -174,9 +196,16 @@ struct MenuContentView: View {
   }
 
   private var legendHeight: CGFloat {
-    let rows = UsageLegendLayout.visibleRowCount(for: toolBreakdown.count)
+    let rows = UsageLegendLayout.visibleRowCount(
+      for: toolBreakdown.count, maximumItems: maximumLegendItems)
     guard rows > 0 else { return 0 }
     return CGFloat(rows) * legendRowHeight + CGFloat(rows - 1) * legendRowSpacing
+  }
+
+  // Limits are turned on in Settings, while the menu is closed. Opening it redraws this view.
+  private var maximumLegendItems: Int {
+    UsageLegendLayout.maximumVisibleItems(
+      showingLimits: !model.limits.enabledProviders.isEmpty)
   }
 
   private var legendColumns: [GridItem] {
@@ -351,6 +380,22 @@ private struct MenuHeightKey: PreferenceKey {
   static let defaultValue: CGFloat? = nil
   static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
     value = nextValue() ?? value
+  }
+}
+
+/// The height of everything above and below the limits.
+private struct SurroundingHeightKey: PreferenceKey {
+  static let defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+    value += nextValue()
+  }
+}
+
+private struct SurroundingHeightReader: View {
+  var body: some View {
+    GeometryReader { geometry in
+      Color.clear.preference(key: SurroundingHeightKey.self, value: geometry.size.height)
+    }
   }
 }
 

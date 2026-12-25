@@ -35,6 +35,9 @@ without a subscription. Open it to chart that spend over time.
   week, the 30-day view shows daily totals, and the 1-year view shows monthly
   totals for the last 12 calendar months, including the current month.
 - **See where the money goes.** Group charts by agent, model, or machine.
+- **See what's left of your subscriptions.** Optional: how much of each Claude
+  Code, Codex, and Antigravity limit is left, when it resets, and whether it
+  will run out first at your current speed.
 - **Pick up new agents automatically.** Any agent parsed by your installed
   agentsview version appears once it has positive-cost usage in the selected
   history window.
@@ -89,6 +92,7 @@ For mise installations, VibePulse automatically checks `~/.local/share/mise/shim
 
 - **Data Sources**: VibePulse discovers agents with positive-cost usage in the past 30 days, or the past 12 calendar months after selecting **1 Year**. Turning one off hides it from totals and charts without stopping imports or deleting history.
 - **Include automated sessions**: Enabled by default under Data Sources. Turn it off to exclude automated reviews from server reports. Both reports are fetched on every server refresh and cached separately, so changing this setting switches histories without fetching again. This setting is unavailable with the local CLI, which always includes automated sessions.
+- **Subscription Limits**: Off by default. Turn on Claude Code, Codex, or Antigravity to see its limits in the menu. You must be signed in to that tool with a subscription. The estimate assumes you keep using a limit at its average speed since it last reset.
 - **Startup**: Start VibePulse at login (macOS may require approval).
 - **Dependencies**: Set an AgentsView server URL and optional token, or a custom local `agentsview` path.
 - **Refresh**: Choose how often the app refreshes in the background (5m, 15m, 1h, 4h, 1d). Opening the menu fetches recent usage immediately, including changes from an AgentsView sync. The Refresh button also fetches immediately.
@@ -105,6 +109,7 @@ Select **1 Year** to import older history and show monthly totals. The first loa
 - All usage data stays local on your machine.
 - Usage databases live in `~/Library/Application Support/VibePulse/`: `vibepulse.sqlite` holds combined usage and `vibepulse-non-automated.sqlite` holds usage without automation.
 - VibePulse has no analytics or telemetry.
+- With Subscription Limits on, it runs `claude`, `codex`, or `agy` in the background, and that tool contacts its provider with its own login. VibePulse reads the usage section of Claude Code's `~/.claude.json`; it never reads a login or token. Readings stay in memory and are not saved.
 - It runs an aggregate agentsview usage report to discover agents, then filtered per-agent reports to store their usage. Server connections fetch both combined and non-automated reports; the local CLI supplies only combined usage. Normal refreshes cover 30 days; year imports cover the last 12 calendar months. Reports come from the configured server when present, otherwise from the local CLI. The Machine view uses labels from the CLI report or the configured server to show names instead of installation IDs.
 
 ## Troubleshooting
@@ -112,6 +117,7 @@ Select **1 Year** to import older history and show monthly totals. The first loa
 - **Agent not shown**: Run `agentsview usage daily --format json --breakdown --since 30d --timezone America/Los_Angeles` in Terminal, replacing the timezone with your system's IANA identifier. The agent must appear in `agentBreakdowns` with positive total cost during that window.
 - **No data**: Run `agentsview usage daily` in Terminal to verify usage data exists.
 - **agentsview not found**: Install agentsview or set the path in Settings -> Dependencies.
+- **Limits not shown**: Run `claude -p /usage`, `codex`, or `agy usage` in Terminal to check that the tool is installed and signed in. VibePulse looks for the tools in mise, `~/.local/bin`, `/usr/local/bin`, and `/opt/homebrew/bin`.
 - **Start at login**: macOS may require approval in System Settings -> Login Items.
 
 ## Local development

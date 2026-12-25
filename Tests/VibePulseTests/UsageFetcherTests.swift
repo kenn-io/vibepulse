@@ -16,7 +16,8 @@ final class UsageFetcherTests: XCTestCase {
         [.posixPermissions: 0o755], ofItemAtPath: executable.path)
     }
 
-    let resolved = UsageFetcher.resolveAgentsviewExecutable(
+    let resolved = CommandRunner.findExecutable(
+      "agentsview",
       home: home.path, environment: ["PATH": "/usr/bin:/bin"])
 
     XCTAssertEqual(resolved, shim.path)

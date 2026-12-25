@@ -2,7 +2,10 @@ import Foundation
 
 enum UsageLegendLayout {
   static let columnCount = 2
-  static let maximumVisibleItems = 16
+
+  /// Subscription limits take room above the chart, so the legend scrolls sooner to keep the
+  /// menu on a laptop screen.
+  static func maximumVisibleItems(showingLimits: Bool) -> Int { showingLimits ? 8 : 16 }
 
   static func sortedTotals(_ totals: [ToolTotal]) -> [ToolTotal] {
     totals.sorted { isOrdered(($0.series, $0.totalCost), before: ($1.series, $1.totalCost)) }
@@ -20,8 +23,8 @@ enum UsageLegendLayout {
       == .orderedAscending
   }
 
-  static func visibleRowCount(for itemCount: Int) -> Int {
-    let boundedItemCount = min(max(itemCount, 0), maximumVisibleItems)
+  static func visibleRowCount(for itemCount: Int, maximumItems: Int) -> Int {
+    let boundedItemCount = min(max(itemCount, 0), maximumItems)
     return (boundedItemCount + columnCount - 1) / columnCount
   }
 }
