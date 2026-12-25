@@ -122,13 +122,13 @@ def test_a_failing_agent_keeps_its_numbers_and_the_others_update(tmp_path):
     source = FakeAgentsview({"claude": {"2026-12-25": day(1)}, "codex": {"2026-12-25": day(2)}})
     report(source, "2026-12-25T08:00", tmp_path)
     source.usage = {"claude": {"2026-12-25": day(5)}, "codex": {"2026-12-25": day(7)}}
-    source.broken = {"codex"}
+    source.broken = {"claude"}
 
     result = report(source, "2026-12-25T09:00", tmp_path)
 
-    assert result["errors"] == ["Codex: broken archive"]
+    assert result["errors"] == ["Claude Code: broken archive"]
     assert result["updatedAt"] == clock("2026-12-25T08:00").now
-    assert series(result["views"]["agent"]["today"]) == {"Claude Code": [1, 5], "Codex": [2, 2]}
+    assert series(result["views"]["agent"]["today"]) == {"Claude Code": [1, 1], "Codex": [2, 7]}
 
 
 def test_a_failed_discovery_shows_what_is_stored(tmp_path):
