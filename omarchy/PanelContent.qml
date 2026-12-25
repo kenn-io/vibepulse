@@ -66,13 +66,16 @@ PanelKeyCatcher {
         title: root.chart ? Format.money(root.chart.total, 2, root.locale) : "VibePulse"
         meta: {
           var refreshing = !!root.service && root.service.refreshing
-          if (!root.report || !root.report.updatedAt) return refreshing ? strings.t("loading") : ""
+          if (!root.report) return refreshing ? strings.t("loading") : ""
           // Until the year has been read, its total covers only part of it.
           var partial = root.view === "year" && !root.report.yearReady
           if (partial && refreshing) return strings.t("year.loading")
+          // There is no time until every agent has been read once.
+          if (!root.report.updatedAt) return partial ? strings.t("year.notLoaded") : refreshing ? strings.t("loading") : ""
           var at = new Date(root.report.updatedAt * 1000)
           var today = at.toDateString() === new Date().toDateString()
-          return strings.t(partial ? "year.partial" : "updated").arg(root.locale.toString(at, today ? "HH:mm" : "MMM d, HH:mm"))
+          var updated = strings.t("updated").arg(root.locale.toString(at, today ? "HH:mm" : "MMM d, HH:mm"))
+          return partial ? strings.t("year.notLoaded") + " · " + updated : updated
         }
         foreground: root.foreground
         iconComponent: Component {

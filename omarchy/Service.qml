@@ -22,8 +22,9 @@ Item {
   // Stands for the timezone, which decides what counts as a day. QML sees a new one at once, but
   // sends no signal.
   property int utcOffset: new Date().getTimezoneOffset()
+  property string day: new Date().toDateString()
   // What a report depends on. A report for any other context is not shown.
-  readonly property string context: usageSettings === "" ? "" : usageSettings + utcOffset
+  readonly property string context: usageSettings === "" ? "" : [usageSettings, utcOffset, day].join()
   // The numbers of another source are never shown, not even while the new one is read.
   readonly property string source: settings ? JSON.stringify({
     agentsviewPath: settings.agentsviewPath,
@@ -61,6 +62,12 @@ Item {
     refresh(false)
   }
 
+  function readClock() {
+    var now = new Date()
+    utcOffset = now.getTimezoneOffset()
+    day = now.toDateString()
+  }
+
   function setView(name) {
     view = name
     if (name === "year" && !(report && report.yearReady)) refresh(false)
@@ -89,8 +96,8 @@ Item {
   }
 
   function finish(output) {
-    // Before `current` is cleared, so that a new timezone queues its refresh behind this job.
-    utcOffset = new Date().getTimezoneOffset()
+    // Before `current` is cleared, so that a new day or timezone queues its refresh behind this job.
+    readClock()
     var job = current
     current = null
     if (context === "") {
@@ -127,17 +134,16 @@ Item {
     onExited: root.finish(output.text)
   }
 
-  // Compares wall-clock times, so a refresh that came due during sleep, and a new day, are
-  // noticed within a minute of waking.
+  // Compares wall-clock times, so a refresh that came due during sleep is noticed within a minute
+  // of waking. A new day or timezone changes the context, which refreshes by itself.
   Timer {
     interval: 60000
     repeat: true
     running: root.usageSettings !== ""
     onTriggered: {
-      root.utcOffset = new Date().getTimezoneOffset()
+      root.readClock()
       var now = Date.now()
-      if (now - root.lastRefresh >= root.refreshSeconds * 1000 || root.lastRefresh > now
-          || new Date(now).toDateString() !== new Date(root.lastRefresh).toDateString())
+      if (now - root.lastRefresh >= root.refreshSeconds * 1000 || root.lastRefresh > now)
         root.refresh(false)
     }
   }

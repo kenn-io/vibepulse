@@ -2,7 +2,7 @@
   "updated": "Updated %1",
   "loading": "Loading",
   "year.loading": "Loading full year",
-  "year.partial": "Full year not loaded · updated %1",
+  "year.notLoaded": "Full year not loaded",
   "refresh": "Refresh",
   "view.today": "Today",
   "view.week": "7 Days",
