@@ -89,13 +89,6 @@ final class SubscriptionLimitsTests: XCTestCase {
     XCTAssertEqual(LimitText.countdown(to: try XCTUnwrap(window.resetsAt), now: now), "999d")
   }
 
-  func testCodexReasonIsShownWhenItRefuses() {
-    let output = #"{"error":{"code":-32600,"message":"authentication required"},"id":2}"#
-    XCTAssertThrowsError(try LimitReader.parseCodex(Data(output.utf8), now: now)) {
-      XCTAssertEqual($0.localizedDescription, "authentication required")
-    }
-  }
-
   func testClaudeAnswerIsRecognizedWithVerboseOutput() {
     let verbose = #"[{"type":"system"},{"type":"result","num_turns":0}]"#
     XCTAssertNoThrow(try LimitReader.checkAnswer(claudeOutput(verbose), from: .claude))
@@ -209,18 +202,39 @@ final class SubscriptionLimitsTests: XCTestCase {
   }
 
   @MainActor
-  func testNumbersAreForgottenWhenTheAccountHasNoLimits() async throws {
-    let tool = FakeLimitTool([
-      .success(reading(used: 10)), .failure(LimitReader.ReadError.noLimits(.claude)),
-    ])
-    let model = LimitsModel(defaults: try makeDefaults(), read: tool.read)
-    model.setProvider(.claude, enabled: true)
-    await settled(model) { $0.readings[.claude] != nil }
+  func testNumbersAreForgottenWhenTheirAccountIsGone() async throws {
+    let signedOutCodex = Data(
+      #"{"id":2,"error":{"code":-32600,"message":"authentication required"}}"#.utf8)
+    let signedOutAntigravity = CommandRunner.Output(
+      status: 1, standardOutput: Data(), standardError: Data("Error: Please sign in".utf8))
+    let cases: [(LimitProvider, String, () throws -> Void)] = [
+      (
+        .codex, "authentication required",
+        { _ = try LimitReader.parseCodex(signedOutCodex, now: Date()) }
+      ),
+      (
+        .antigravity, "Please sign in",
+        { try LimitReader.checkAnswer(signedOutAntigravity, from: .antigravity) }
+      ),
+      (
+        .claude, "No subscription limits. Check that you are signed in with a subscription.",
+        { _ = try LimitReader.parseClaudeConfig(Data("{}".utf8)) }
+      ),
+    ]
+    for (provider, message, answer) in cases {
+      let tool = FakeLimitTool([
+        .success(reading(used: 10)), Result { try answer() }.map { reading(used: 0) },
+      ])
+      let model = LimitsModel(defaults: try makeDefaults(), read: tool.read)
+      model.setProvider(provider, enabled: true)
+      await settled(model) { $0.readings[provider] != nil }
 
-    model.refresh(now: Date().addingTimeInterval(120))
-    await settled(model) { $0.errors[.claude] != nil }
+      model.refresh(now: Date().addingTimeInterval(120))
+      await settled(model) { $0.errors[provider] != nil }
 
-    XCTAssertNil(model.readings[.claude])
+      XCTAssertNil(model.readings[provider], provider.displayName)
+      XCTAssertEqual(model.errors[provider], message)
+    }
   }
 
   @MainActor

@@ -83,7 +83,8 @@ final class LimitsModel: ObservableObject {
       switch error {
       case LimitReader.ReadError.usedTheModel: costlyProviders.insert(provider)
       // The account changed or was signed out, so the old numbers may belong to another one.
-      case LimitReader.ReadError.noLimits: readings[provider] = nil
+      case LimitReader.ReadError.noLimits, LimitReader.ReadError.signedOut:
+        readings[provider] = nil
       default: break
       }
     }

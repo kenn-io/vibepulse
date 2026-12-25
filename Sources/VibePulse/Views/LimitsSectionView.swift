@@ -1,11 +1,10 @@
-import AppKit
 import SwiftUI
 
 /// What is left of each subscription, and whether it will last until it resets.
 struct LimitsSectionView: View {
   @ObservedObject var limits: LimitsModel
-  /// What the rest of the menu needs. The limits scroll if the screen has no room for both.
-  let heightOfOtherContent: CGFloat
+  /// The limits scroll when they do not fit in this.
+  let maximumHeight: CGFloat
   @State private var contentHeight: CGFloat = 0
 
   var body: some View {
@@ -27,10 +26,6 @@ struct LimitsSectionView: View {
   }
 
   private var isScrolling: Bool { contentHeight > maximumHeight }
-
-  private var maximumHeight: CGFloat {
-    max((NSScreen.main?.visibleFrame.height ?? 900) - heightOfOtherContent, 100)
-  }
 
   private var content: some View {
     // Redraws keep the countdowns moving while the menu is open.

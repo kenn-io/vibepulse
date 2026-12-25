@@ -8,6 +8,8 @@ enum LimitReader {
     case timedOut(LimitProvider)
     case failed(String)
     case noLimits(LimitProvider)
+    /// Carries the tool's own words, which say how to sign in.
+    case signedOut(String)
     case unreadable(LimitProvider)
     /// The tool sent the request to a model instead of answering it, which used up some of the
     /// limit. It must not be asked again.
@@ -77,9 +79,10 @@ enum LimitReader {
     }
     guard output.status == 0 else {
       let reason = UsageFetcher.commandFailureReason(output.combinedText)
-      throw ReadError.failed(
-        reason.replacingOccurrences(
-          of: "error: ", with: "", options: [.caseInsensitive, .anchored]))
+        .replacingOccurrences(of: "error: ", with: "", options: [.caseInsensitive, .anchored])
+      // Antigravity gives no error code.
+      if reason.localizedCaseInsensitiveContains("sign in") { throw ReadError.signedOut(reason) }
+      throw ReadError.failed(reason)
     }
     guard answered else { throw ReadError.unreadable(provider) }
   }
@@ -174,6 +177,9 @@ enum LimitReader {
 
   private struct CodexAnswer: Decodable {
     struct Failure: Decodable {
+      /// Codex refuses the request with this code when no ChatGPT account is signed in.
+      static let invalidRequest = -32600
+      let code: Int?
       let message: String
     }
     struct Result: Decodable {
@@ -210,7 +216,10 @@ enum LimitReader {
     guard let line = codexAnswer(in: output),
       let answer = try? JSONDecoder().decode(CodexAnswer.self, from: line)
     else { throw ReadError.unreadable(.codex) }
-    if let error = answer.error { throw ReadError.failed(error.message) }
+    if let error = answer.error {
+      throw error.code == CodexAnswer.Failure.invalidRequest
+        ? ReadError.signedOut(error.message) : ReadError.failed(error.message)
+    }
 
     let main = "codex"
     var snapshots = answer.result?.rateLimitsByLimitId ?? [:]
@@ -333,14 +342,16 @@ extension LimitReader.ReadError: LocalizedError {
       return "\(provider.command) not found in ~/.local/bin, Homebrew, or mise."
     case .timedOut:
       return "No answer within a minute."
-    case .failed(let reason):
+    case .failed(let reason), .signedOut(let reason):
       return reason
     case .noLimits:
       return "No subscription limits. Check that you are signed in with a subscription."
     case .unreadable(let provider):
       return "This version of \(provider.command) reports limits in a format VibePulse can't read."
     case .usedTheModel(let provider):
-      return "This version of \(provider.command) can't report limits for free. Update it."
+      return
+        "Paused, because this version of \(provider.command) uses some of the limit to check it. "
+        + "Update it, then turn \(provider.displayName) off and on in Settings."
     }
   }
 }
