@@ -162,6 +162,49 @@ final class AppModelRefreshTests: XCTestCase {
   }
 
   @MainActor
+  func testUndoingASourceEditWhileTypingKeepsTodaysSamples() async throws {
+    for setting in [\AppModel.agentsviewServerURL, \AppModel.agentsviewPath] {
+      let (model, _, _) = try makeModel()
+      await finishRefresh(model)
+
+      model[keyPath: setting] = "x"
+      XCTAssertTrue(model.cumulativeSeries.isEmpty)
+      model[keyPath: setting] = ""
+      XCTAssertEqual(model.cumulativeSeries.map(\.cost), [1])
+      await finishRefresh(model)
+      XCTAssertEqual(model.cumulativeSeries.map(\.cost), [1, 2])
+    }
+  }
+
+  @MainActor
+  func testReturningToASourceAfterUsingAnotherClearsTodaysSamples() async throws {
+    let (model, _, _) = try makeModel()
+    await finishRefresh(model)
+    model.agentsviewPath = "/example/agentsview"
+    await finishRefresh(model)
+
+    model.agentsviewPath = ""
+    XCTAssertTrue(model.cumulativeSeries.isEmpty)
+    await finishRefresh(model)
+    XCTAssertEqual(model.cumulativeSeries.map(\.cost), [3])
+  }
+
+  @MainActor
+  func testARecentRefreshKeepsTheNamesOfOlderMachines() async throws {
+    let defaults = try makeDefaults(serverURL: "", includeAutomated: true)
+    let model = AppModel(
+      defaults: defaults, store: try UsageStore(path: ":memory:"),
+      serverTokens: MemoryServerTokens(), fetcher: WindowedLabelsFetcher(), typingPause: {})
+    await finishRefresh(model)
+    model.chartMode = .oneYear
+    await finishRefresh(model)
+
+    model.refreshNow(refreshHistory: false)
+    await finishRefresh(model)
+    XCTAssertEqual(model.machineLabels, ["old": "Old laptop", "new": "Renamed laptop"])
+  }
+
+  @MainActor
   func testChangingThePathStopsAHungCommand() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -588,6 +631,22 @@ private final class CountingUsageFetcher: UsageFetching, @unchecked Sendable {
       }
       return [DailyTotal(dateKey: context.todayKey, cost: Double(requests))]
     }
+  }
+}
+
+/// Names only the machines in the requested window, like the agentsview CLI.
+private struct WindowedLabelsFetcher: UsageFetching {
+  func discoverAgents(using context: UsageDateContext) throws -> [UsageAgent] { [.codex] }
+  func fetchMachineLabels(using context: UsageDateContext) throws -> MachineLabels? {
+    MachineLabels(
+      serverURL: "",
+      labels: context.includesYear
+        ? ["old": "Old laptop", "new": "New laptop"] : ["new": "Renamed laptop"])
+  }
+  func fetchDailyTotals(for tool: UsageAgent, using context: UsageDateContext) throws
+    -> [DailyTotal]
+  {
+    [DailyTotal(dateKey: context.todayKey, cost: 1)]
   }
 }
 

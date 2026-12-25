@@ -113,6 +113,13 @@ final class AppModel: ObservableObject {
   // Agents whose part of the last year import failed. The year view retries only these.
   private var failedYearAgents: Set<UsageAgent> = []
   private var pendingRefresh: (now: Date, refreshHistory: Bool)?
+  private struct Source: Equatable {
+    let agentsviewPath: String
+    let serverURL: String
+    let serverToken: String
+  }
+  /// The source of the stored history. Nil when that is unknown, so the history must be cleared.
+  private var storedSource: Source?
   private var sourceNeedsInvalidation = false
   private var sourceEditPause: Task<Void, Never>?
   private let typingPause: @Sendable () async -> Void
@@ -223,6 +230,7 @@ final class AppModel: ObservableObject {
       },
     ]
 
+    storedSource = sourceNeedsInvalidation ? nil : currentSource
     let initialContext = UsageDateContext()
     if !sourceNeedsInvalidation,
       !timezoneRefreshState.shouldInvalidateCurrentDay(
@@ -288,13 +296,22 @@ final class AppModel: ObservableObject {
 
   private func sourceConfigurationChanged() {
     sourceConfigurationGeneration += 1
-    sourceNeedsInvalidation = true
-    defaults.set(true, forKey: DefaultsKey.sourceNeedsInvalidation)
+    sourceNeedsInvalidation = storedSource != currentSource
+    defaults.set(sourceNeedsInvalidation, forKey: DefaultsKey.sourceNeedsInvalidation)
     clearPublishedUsage()
+    // An edit that was undone before it took effect gets its history back.
+    reloadFromStoreIfTimezoneReady()
     refreshCancellation.cancel()
     sourceEditPause?.cancel()
     sourceEditPause = Task { [typingPause] in await typingPause() }
     refreshNow(refreshHistory: false)
+  }
+
+  private var currentSource: Source {
+    Source(
+      agentsviewPath: Self.trimmed(agentsviewPath),
+      serverURL: UsageFetcher.normalizedServerURL(agentsviewServerURL),
+      serverToken: agentsviewServerToken)
   }
 
   /// Settings change on every keystroke, so a refresh waits until typing pauses.
@@ -363,6 +380,8 @@ final class AppModel: ObservableObject {
       let invalidationContext = UsageDateContext(
         now: now, timeZone: context.timeZone,
         includesYear: sourceNeedsInvalidation || context.includesYear)
+      let source = currentSource
+      if sourceNeedsInvalidation { storedSource = nil }
       let invalidation = await Task.detached(priority: .userInitiated) {
         [combinedStore, nonAutomatedStore] in
         Result {
@@ -375,6 +394,7 @@ final class AppModel: ObservableObject {
       guard refreshContextIsCurrent(context, sourceGeneration: sourceGeneration) else { return }
       do {
         try invalidation.get()
+        storedSource = source
         sourceNeedsInvalidation = false
         defaults.set(false, forKey: DefaultsKey.sourceNeedsInvalidation)
       } catch {
@@ -482,6 +502,12 @@ final class AppModel: ObservableObject {
   }
 
   private func publishMachineLabels(_ labels: MachineLabels) {
+    var labels = labels
+    // The CLI names only the machines in the requested window, and the year view shows older ones.
+    if labels.serverURL.isEmpty, let known = machineLabelSnapshot, known.serverURL.isEmpty {
+      labels = MachineLabels(
+        serverURL: "", labels: known.labels.merging(labels.labels) { _, new in new })
+    }
     machineLabelSnapshot = labels
     defaults.set(try? JSONEncoder().encode(labels), forKey: DefaultsKey.machineLabels)
   }
