@@ -58,6 +58,12 @@ class NoLimits(ReportError):
     kind = "noLimits"
 
 
+class SignedOut(ReportError):
+    """Carries the tool's own words, which say how to sign in."""
+
+    kind = "signedOut"
+
+
 class UsedTheModel(ReportError):
     """The tool spent a model turn instead of answering. It must not be asked again."""
 
@@ -949,6 +955,13 @@ def reading(windows: list[dict[str, Any]], as_of: float) -> dict[str, Any]:
     return {"asOf": as_of, "windows": windows}
 
 
+def exit_error(result: subprocess.CompletedProcess[bytes]) -> ReportError:
+    """Why a tool exited with an error."""
+    reason = failure_reason(result)
+    # Antigravity gives no error code.
+    return SignedOut(reason) if "sign in" in reason.lower() else ReportError(reason)
+
+
 def check_claude_answer(result: subprocess.CompletedProcess[bytes]) -> None:
     """Confirms that `/usage` was answered without a model turn."""
     try:
@@ -964,9 +977,12 @@ def check_claude_answer(result: subprocess.CompletedProcess[bytes]) -> None:
     ]
     # Checked first, because a turn that failed was still used.
     if turns and max(turns) > 0:
-        raise UsedTheModel("This version of claude can't report limits for free. Update it.")
+        raise UsedTheModel(
+            "Paused, because this version of claude uses some of the limit to check it. Update it, "
+            'then remove claude from "limits" and add it back, or restart the shell.'
+        )
     if result.returncode != 0:
-        raise ReportError(failure_reason(result))
+        raise exit_error(result)
     if not turns:
         raise unreadable("claude")
 
@@ -1018,6 +1034,10 @@ CODEX_REQUEST = b"""\
 """
 
 
+# Codex refuses the request with this code when no ChatGPT account is signed in.
+CODEX_INVALID_REQUEST = -32600
+
+
 def codex_answer(output: bytes) -> dict[str, Any] | None:
     """The message that answers the limits request, among notifications and partial lines."""
     for line in output.split(b"\n"):
@@ -1031,8 +1051,9 @@ def codex_answer(output: bytes) -> dict[str, Any] | None:
 def parse_codex(answer: dict[str, Any], now: float) -> dict[str, Any]:
     main = "codex"
     try:
-        if answer.get("error"):
-            raise ReportError(str(answer["error"]["message"]))
+        if error := answer.get("error"):
+            signed_out = error.get("code") == CODEX_INVALID_REQUEST
+            raise (SignedOut if signed_out else ReportError)(str(error["message"]))
         result = answer.get("result") or {}
         snapshots = result.get("rateLimitsByLimitId") or {}
         if not snapshots and result.get("rateLimits"):
@@ -1126,14 +1147,10 @@ def read_limits(provider: str) -> dict[str, Any]:
             answer = codex_answer(result.stdout)
             if answer is not None:
                 return parse_codex(answer, time.time())
-            raise (
-                unreadable("codex")
-                if result.returncode == 0
-                else ReportError(failure_reason(result))
-            )
+            raise unreadable("codex") if result.returncode == 0 else exit_error(result)
         result = run_tool([executable, "usage", "--json"], time_limit=LIMIT_TIME_LIMIT)
         if result.returncode != 0:
-            raise ReportError(failure_reason(result))
+            raise exit_error(result)
         return parse_antigravity(result.stdout, time.time())
     except subprocess.TimeoutExpired as error:
         raise ReportError("No answer within a minute.") from error

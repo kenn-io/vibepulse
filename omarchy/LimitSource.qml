@@ -56,7 +56,7 @@ Item {
     error = String(report.error.message)
     if (report.error.kind === "usedTheModel") costly = true
     // The account changed or was signed out, so the old numbers may belong to another one.
-    if (report.error.kind === "noLimits") reading = null
+    if (report.error.kind === "noLimits" || report.error.kind === "signedOut") reading = null
   }
 
   Process {

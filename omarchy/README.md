@@ -83,7 +83,9 @@ Python's standard library. The panels draw what it returns.
   minute, and is kept in memory only. If a tool ever answers by using the model,
   VibePulse does not ask it again until you remove and restore the provider or
   restart the shell.
-- A failed refresh keeps the last numbers and shows the reason.
+- A failed refresh keeps the last numbers and shows the reason. Limits are the
+  exception when you are signed out or the account reports none, because the numbers
+  may belong to the account used before.
 
 A `qmldir` file in this folder would hide its other components from the shell, so
 shared code is in `Format.js` instead of a QML singleton.

@@ -182,6 +182,58 @@ print("closed" if sys.stdin.read() == "" else "more input")
     assert result.stdout == b"starting\nanswer to limits\nclosed\n"
 
 
+@pytest.mark.parametrize(
+    ("provider", "command", "script", "kind", "message"),
+    [
+        (
+            "codex",
+            "codex",
+            """echo '{"id":2,"error":{"code":-32600,"message":"authentication required"}}'""",
+            "signedOut",
+            "authentication required",
+        ),
+        (
+            "codex",
+            "codex",
+            """echo '{"id":2,"error":{"code":-32603,"message":"backend unavailable"}}'""",
+            "failed",
+            "backend unavailable",
+        ),
+        (
+            "antigravity",
+            "agy",
+            "echo 'Error: Please Sign in to view account usage.' >&2; exit 1",
+            "signedOut",
+            "Please Sign in to view account usage.",
+        ),
+        (
+            "antigravity",
+            "agy",
+            "echo 'Error: network unreachable' >&2; exit 1",
+            "failed",
+            "network unreachable",
+        ),
+        ("claude", "claude", "echo 'Sign in first' >&2; exit 1", "signedOut", "Sign in first"),
+    ],
+)
+def test_being_signed_out_is_told_apart_from_other_failures(
+    tmp_path, provider, command, script, kind, message
+):
+    tool = tmp_path / ".local/bin" / command
+    tool.parent.mkdir(parents=True)
+    tool.write_text(f"#!/bin/sh\n{script}\n")
+    tool.chmod(0o755)
+
+    result = subprocess.run(
+        [sys.executable, vibepulse.__file__, "limits", provider],
+        env={**os.environ, "HOME": str(tmp_path)},
+        stdout=subprocess.PIPE,
+        check=False,
+    )
+
+    assert json.loads(result.stdout) == {"error": {"kind": kind, "message": message}}
+
+
 def test_stopping_the_helper_stops_the_tool(tmp_path):
     alive = tmp_path / "alive"
     os.mkfifo(alive)
