@@ -55,6 +55,15 @@ Updates (docs/design/sparkle-auto-updates.md):
 - The single-item appcast limits key rotation; the design doc records this and defers a
   multi-item feed. Do not report it as a new defect.
 
+Omarchy plugin (omarchy/, described in omarchy/README.md):
+- It is a separate implementation in QML and standard-library Python for the Omarchy Linux shell.
+  It shares no code with the Swift app. Settings come only from the widget's shell.json entry.
+- vibepulse.py must never read, copy or refresh a login or token, except the server token file the
+  user configures. Reading the usage section of ~/.claude.json is intended. A provider missing from
+  `limits` never has its tool run, and a tool that spends a model turn is not asked again.
+- Text from tools and servers is only shown through PlainText.qml, never as markup.
+- One Service.qml instance serves the panels on every monitor.
+
 CI and tooling:
 - CI runs `swift-format lint` with .swift-format, `swift build` and `swift test`. Do not raise
   formatting findings the linter covers.
