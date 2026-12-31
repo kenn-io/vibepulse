@@ -5,7 +5,7 @@ lockfile_version = 5
 [[tools."pypi:pytest"]]
 version = "9.2.0"
 backend = "pypi:pytest"
-specifiers = ["latest"]
+specifiers = ["9.2.0"]
 uv = { path = ".mise/locks/pypi-pytest/9.2.0", digest = "sha256:5662c3ebe1634a66b4462ba211b2c4575ac31ffd22eb175cb0c2131cffe437b9" }
 
 [[tools.python]]

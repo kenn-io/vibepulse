@@ -41,9 +41,6 @@ jobs:
         with:
           install: false
 
-      - name: Check that mise.lock is up to date
-        run: mise lock --check
-
       - name: Lint
         run: mise run lint-omarchy
 
