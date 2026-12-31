@@ -10,8 +10,12 @@ lockfile = true
 lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64"]
 
 [tools]
-swift = "6.4.2"
-xcodes = "2.1.0"
+swift = { version = "6.4.2", os = ["macos"] }
+xcodes = { version = "2.1.0", os = ["macos"] }
+# mise needs python and uv installed before it can install a locked Python tool,
+# so they are here and not in the task.
+python = "latest"
+uv = "latest"
 
 # Ruff has an exact version because a new one can change what the lint and the
 # formatter accept.
@@ -22,5 +26,5 @@ run = ["ruff check omarchy", "ruff format --check omarchy"]
 
 [tasks.test-omarchy]
 description = "Test the Omarchy plugin; takes pytest options"
-tools = { uv = "latest", "pypi:pytest" = "latest" }
+tools = { "pypi:pytest" = "latest" }
 run = "pytest omarchy/tests"

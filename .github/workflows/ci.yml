@@ -35,7 +35,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Each task installs the tools it needs, so skip the Swift toolchain.
+      # The tasks below install the tools they need.
       - name: Install mise
         uses: jdx/mise-action@v5.6.2
         with:

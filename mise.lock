@@ -8,6 +8,26 @@ backend = "pypi:pytest"
 specifiers = ["latest"]
 uv = { path = ".mise/locks/pypi-pytest/9.2.0", digest = "sha256:5662c3ebe1634a66b4462ba211b2c4575ac31ffd22eb175cb0c2131cffe437b9" }
 
+[[tools.python]]
+version = "3.15.3"
+backend = "core:python"
+specifiers = ["latest"]
+
+[tools.python."platforms.linux-arm64"]
+checksum = "sha256:f3cc37a6c2bc9e6e7b1dbae6c4b831a9c40721e06030b8421d0dc1669057e46d"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
+provenance = "github-attestations"
+
+[tools.python."platforms.linux-x64"]
+checksum = "sha256:8b24d2ebd7326059c68fabc9101526523421fc54b3a56e89e77b113111677da5"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+provenance = "github-attestations"
+
+[tools.python."platforms.macos-arm64"]
+checksum = "sha256:84b278fa787bc1df60ca98b94e717170ac663718e63e0babaa5777d152578646"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz"
+provenance = "github-attestations"
+
 [[tools.ruff]]
 version = "0.17.8"
 backend = "aqua:astral-sh/ruff"
@@ -30,30 +50,6 @@ checksum = "sha256:4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704
 url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-apple-darwin.tar.gz"
 url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881325"
 provenance = "github-attestations"
-
-[[tools.swift]]
-version = "6.4.2"
-backend = "core:swift"
-specifiers = ["6.4.2"]
-
-[tools.swift.options]
-swift_platform = "ubuntu24.04"
-
-[tools.swift."platforms.linux-arm64"]
-checksum = "sha256:307772afcc0b9501faa4797eb4197076facf5768593a0d8d2b83615c95b0040e"
-url = "https://download.swift.org/swift-6.4.2-release/ubuntu2404-aarch64/swift-6.4.2-RELEASE/swift-6.4.2-RELEASE-ubuntu24.04-aarch64.tar.gz"
-
-[[tools.swift]]
-version = "6.4.2"
-backend = "core:swift"
-specifiers = ["6.4.2"]
-
-[tools.swift.options]
-swift_platform = "ubi"
-
-[tools.swift."platforms.linux-x64"]
-checksum = "sha256:eddef6430467da665abc4d91f947e0bf5fe00fb2fafe465910a8879be81613be"
-url = "https://download.swift.org/swift-6.4.2-release/ubi9/swift-6.4.2-RELEASE/swift-6.4.2-RELEASE-ubi9.tar.gz"
 
 [[tools.swift]]
 version = "6.4.2"
