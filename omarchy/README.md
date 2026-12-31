@@ -93,8 +93,8 @@ shared code is in `Format.js` instead of a QML singleton.
 ## Change and check
 
 ```sh
-uvx ruff check omarchy && uvx ruff format --check omarchy
-uvx pytest omarchy/tests
+mise run lint-omarchy
+mise run test-omarchy
 node --test omarchy/tests/format.test.mjs
 omarchy plugin validate omarchy
 ```

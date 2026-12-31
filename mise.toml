@@ -1,3 +1,26 @@
+# The oldest release tested that reads this lockfile format.
+min_version = "2026.11.16"
+
+# Only this repository's tools must be in mise.lock.
+[tool_config]
+locked = true
+
+[settings]
+lockfile = true
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64"]
+
 [tools]
 swift = "6.4.2"
 xcodes = "2.1.0"
+
+# Ruff has an exact version because a new one can change what the lint and the
+# formatter accept.
+[tasks.lint-omarchy]
+description = "Lint the Omarchy plugin and check its format"
+tools = { ruff = "0.17.8" }
+run = ["ruff check omarchy", "ruff format --check omarchy"]
+
+[tasks.test-omarchy]
+description = "Test the Omarchy plugin; takes pytest options"
+tools = { uv = "latest", "pypi:pytest" = "latest" }
+run = "pytest omarchy/tests"
