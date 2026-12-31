@@ -11,7 +11,7 @@ uv = { path = ".mise/locks/pypi-pytest/9.2.0", digest = "sha256:5662c3ebe1634a66
 [[tools.python]]
 version = "3.15.3"
 backend = "core:python"
-specifiers = ["latest"]
+specifiers = ["3.15.3"]
 
 [tools.python."platforms.linux-arm64"]
 checksum = "sha256:f3cc37a6c2bc9e6e7b1dbae6c4b831a9c40721e06030b8421d0dc1669057e46d"
@@ -100,7 +100,7 @@ url = "https://download.swift.org/swift-6.4.2-release/xcode/swift-6.4.2-RELEASE/
 [[tools.uv]]
 version = "0.14.0"
 backend = "aqua:astral-sh/uv"
-specifiers = ["latest"]
+specifiers = ["0.14.0"]
 
 [tools.uv."platforms.linux-arm64"]
 checksum = "sha256:8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef"
