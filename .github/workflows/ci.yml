@@ -35,12 +35,16 @@ jobs:
         with:
           persist-credentials: false
 
+      # The tasks below install the tools they need.
+      - name: Install mise
+        uses: jdx/mise-action@v5.6.2
+        with:
+          install: false
+
       - name: Lint
-        run: |
-          pipx run ruff==0.17.8 check omarchy
-          pipx run ruff==0.17.8 format --check omarchy
+        run: mise run lint-omarchy
 
       - name: Test
         run: |
-          pipx run pytest==9.2.0 omarchy/tests
+          mise run test-omarchy
           node --test omarchy/tests/format.test.mjs
