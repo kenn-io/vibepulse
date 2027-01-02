@@ -32,7 +32,8 @@ Panel {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: "󰐰"
+    // The reason is in the panel.
+    text: root.service && root.service.error !== "" ? "󰀦" : "󰐰"
     labelText: root.report && !root.vertical ? Format.money(root.report.todayTotal, 2, root.locale) : ""
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.LeftButton) root.toggle()

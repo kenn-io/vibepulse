@@ -328,11 +328,13 @@ final class AppModelRefreshTests: XCTestCase {
     model.refreshNow()
     await finishRefresh(model)
     XCTAssertNotNil(model.statusMessage)
+    XCTAssertTrue(model.lastRefreshFailed)
 
     model.refreshIfNeeded()
     await finishRefresh(model)
     XCTAssertEqual(fetcher.requestCount, 3)
     XCTAssertNil(model.statusMessage)
+    XCTAssertFalse(model.lastRefreshFailed)
     XCTAssertEqual(store.dailyTotal(for: UsageDateContext().todayKey, tool: .codex), 3)
   }
 
