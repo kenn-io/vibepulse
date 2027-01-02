@@ -41,6 +41,12 @@ the input open until the answer arrives and then closes it.
 output has a text row with the percentage, which is used instead. A limit with
 neither is left out rather than shown as empty or full.
 
+Antigravity can also sign in through Vertex AI, which bills by use and has no
+limits. The choice comes from the environment of the shell that starts `agy`, so
+VibePulse cannot see it, and `agy` would report the Google account's subscription
+instead. **Antigravity sign-in** in Settings says which one is used. With Vertex
+AI, `agy` is never run and the menu says **Billed by use**.
+
 ## Estimating when a limit runs out
 
 `LimitWindow.forecast` divides the share used by the time since the window
@@ -50,8 +56,8 @@ reset time:
 - **Runs out in 2d · resets in 5d** when the limit would end first.
 - **Lasts until reset in 5d** otherwise.
 - No estimate during the first 3% of a window, when a few minutes of work would
-  project to running out almost at once, or when the provider gives no window
-  length or reset time.
+  project to running out almost at once, when nothing has been used, or when the
+  provider gives no window length or reset time.
 
 Speed is measured at the time of the reading, not the time of display. Once the
 estimated time passes without a new reading, the estimate is dropped. Once a reset
@@ -66,8 +72,10 @@ leaves and scroll beyond that, so the buttons at the bottom stay on the screen.
 Each bar shows what is left, with a mark where an even pace would be. A bar that
 ends short of the mark is being used too fast. Orange means the limit is
 projected to run out before it resets, and red means it is used up. The text says
-the same, so nothing depends on color alone. An untouched limit is one line
-without a bar.
+the same, so nothing depends on color alone. An untouched limit has a full bar.
+
+The section is labeled **This Mac**, because spend can cover many machines while
+the limits cover only the accounts signed in on this one.
 
 ## Refreshing and failures
 
