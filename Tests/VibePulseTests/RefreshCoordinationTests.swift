@@ -260,7 +260,12 @@ final class RefreshCoordinationTests: XCTestCase {
     await finishRefresh(reopened)
     XCTAssertTrue(reopened.cumulativeSeries.isEmpty)
     XCTAssertTrue(reopened.dailySeries.isEmpty)
-    XCTAssertNil(store.dailyTotal(for: UsageDateContext().todayKey, tool: .codex))
+
+    // The history stays until a source answers, and a source that is not the old one clears it.
+    XCTAssertEqual(store.dailyTotal(for: UsageDateContext().todayKey, tool: .codex), 1)
+    reopened.agentsviewServerURL = "https://example.com"
+    await finishRefresh(reopened)
+    XCTAssertEqual(reopened.cumulativeSeries.map(\.cost), [2])
   }
 
   @MainActor
