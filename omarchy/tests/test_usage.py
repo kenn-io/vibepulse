@@ -262,7 +262,6 @@ def test_reports_accept_both_ways_agentsview_writes_money():
     [
         {"date": "someday", "totalCost": 1},
         {"date": "2026-12-25", "totalCost": "NaN"},
-        {"date": "2026-12-25", "totalCost": 1e300},
         {"date": "2026-12-25", "totalCost": 1, "modelBreakdowns": [{"modelName": "opus"}]},
     ],
 )
@@ -287,6 +286,12 @@ def test_the_smallest_of_many_names_are_added_up():
     assert models["x" * 200] == 100
     assert models["m12"] == 12
     assert models["Other"] == 66  # 1 to 11
+
+
+def test_an_impossible_cost_fails_the_report():
+    row = {"date": "2026-12-25", "modelBreakdowns": [], "machineBreakdowns": []}
+    with pytest.raises(ReportError):
+        vibepulse.parse_days(json.dumps({"daily": [row | {"totalCost": 1e300}]}).encode())
 
 
 def test_a_view_never_draws_more_series_than_a_day_can_have(tmp_path):
