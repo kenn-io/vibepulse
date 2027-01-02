@@ -190,6 +190,60 @@ final class AppModelRefreshTests: XCTestCase {
   }
 
   @MainActor
+  func testHistoryOutlastsASourceThatNeverAnswers() async throws {
+    let store = try UsageStore(path: ":memory:")
+    let fetcher = ScopedUsageFetcher()
+    let defaults = try makeDefaults(serverURL: "", includeAutomated: true)
+    let model = AppModel(
+      defaults: defaults, store: store, serverTokens: MemoryServerTokens(), fetcher: fetcher,
+      typingPause: {})
+    await finishRefresh(model)
+
+    fetcher.setFailing(true)
+    model.agentsviewPath = "/example/mistyped"
+    await finishRefresh(model)
+    XCTAssertNotNil(model.statusMessage)
+    XCTAssertTrue(model.cumulativeSeries.isEmpty)
+    XCTAssertEqual(store.dailyTotal(for: UsageDateContext().todayKey, tool: .codex), 100)
+
+    model.agentsviewPath = ""
+    XCTAssertEqual(model.cumulativeSeries.map(\.cost), [100])
+    XCTAssertEqual(model.menuTotalText, Formatters.currencyString(100))
+    await finishRefresh(model)
+    XCTAssertFalse(defaults.bool(forKey: "usageSourceNeedsInvalidation"))
+  }
+
+  @MainActor
+  func testANewTokenKeepsTheHistoryAndANewServerReplacesIt() async throws {
+    let context = UsageDateContext()
+    let olderKey = DateHelper.dateKey(
+      for: context.calendar.date(byAdding: .day, value: -60, to: context.startOfToday)!,
+      in: context.timeZone)
+    let combined = try UsageStore(path: ":memory:")
+    let excluded = try UsageStore(path: ":memory:")
+    for store in [combined, excluded] {
+      try store.upsertDailyTotals(
+        tool: .codex, totals: [DailyTotal(dateKey: olderKey, cost: 3)],
+        dateContext: UsageDateContext(includesYear: true))
+    }
+    let model = AppModel(
+      defaults: try makeDefaults(serverURL: "https://example.com", includeAutomated: true),
+      store: combined, nonAutomatedStore: excluded, serverTokens: MemoryServerTokens(),
+      fetcher: ScopedUsageFetcher(), typingPause: {})
+    await finishRefresh(model)
+
+    model.setServerToken("new-token")
+    await finishRefresh(model)
+    XCTAssertEqual(combined.dailyTotal(for: olderKey, tool: .codex), 3)
+    XCTAssertEqual(excluded.dailyTotal(for: olderKey, tool: .codex), 3)
+
+    model.agentsviewServerURL = "https://other.example.com"
+    await finishRefresh(model)
+    XCTAssertNil(combined.dailyTotal(for: olderKey, tool: .codex))
+    XCTAssertNil(excluded.dailyTotal(for: olderKey, tool: .codex))
+  }
+
+  @MainActor
   func testARecentRefreshKeepsTheNamesOfOlderMachines() async throws {
     let defaults = try makeDefaults(serverURL: "", includeAutomated: true)
     let model = AppModel(

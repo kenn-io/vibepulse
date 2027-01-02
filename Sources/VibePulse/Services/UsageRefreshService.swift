@@ -7,6 +7,40 @@ struct UsageRefreshResult: Sendable {
   let machineLabels: MachineLabels?
 }
 
+/// Clears the history of an earlier source or timezone from every store, once. The refresh runs it
+/// after the new source has answered, so an address that never answers deletes nothing.
+final class StoreInvalidation: @unchecked Sendable {
+  enum Progress {
+    case pending
+    case started
+    case finished
+  }
+
+  private let stores: [UsageStore]
+  private let context: UsageDateContext
+  private let lock = NSLock()
+  private var currentProgress = Progress.pending
+
+  var progress: Progress { lock.withLock { currentProgress } }
+
+  init(stores: [UsageStore], context: UsageDateContext) {
+    self.stores = stores
+    self.context = context
+  }
+
+  func run() throws {
+    try lock.withLock {
+      guard currentProgress != .finished else { return }
+      currentProgress = .started
+      for store in stores {
+        try store.deleteCurrentDaySamples(using: context)
+        try store.deleteRefreshWindowRollups(using: context)
+      }
+      currentProgress = .finished
+    }
+  }
+}
+
 final class UsageRefreshService: @unchecked Sendable {
   private let fetcher: UsageFetching
   private let store: UsageStore
@@ -20,9 +54,12 @@ final class UsageRefreshService: @unchecked Sendable {
   func refresh(
     context: UsageDateContext,
     retainedAgents: [UsageAgent] = [],
-    yearAgents: Set<UsageAgent> = []
+    yearAgents: Set<UsageAgent> = [],
+    invalidation: StoreInvalidation? = nil
   ) throws -> UsageRefreshResult {
     let agents = try fetcher.discoverAgents(using: context).sorted()
+    if context.cancellation?.isCancelled == true { throw CancellationError() }
+    try invalidation?.run()
     // Agents missing from discovery have no usage in the window, even if another
     // scope's discovery still lists them.
     for agent in Set(store.storedAgents()).union(retainedAgents).subtracting(agents) {

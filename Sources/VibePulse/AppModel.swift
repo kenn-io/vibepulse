@@ -114,10 +114,10 @@ final class AppModel: ObservableObject {
   // Agents whose part of the last year import failed. The year view retries only these.
   private var failedYearAgents: Set<UsageAgent> = []
   private var pendingRefresh: (now: Date, refreshHistory: Bool)?
+  /// The server token is not part of it, because a new token opens the same archive.
   private struct Source: Equatable {
     let agentsviewPath: String
     let serverURL: String
-    let serverToken: String
   }
   /// The source of the stored history. Nil when that is unknown, so the history must be cleared.
   private var storedSource: Source?
@@ -311,8 +311,7 @@ final class AppModel: ObservableObject {
   private var currentSource: Source {
     Source(
       agentsviewPath: Self.trimmed(agentsviewPath),
-      serverURL: UsageFetcher.normalizedServerURL(agentsviewServerURL),
-      serverToken: agentsviewServerToken)
+      serverURL: UsageFetcher.normalizedServerURL(agentsviewServerURL))
   }
 
   /// Settings change on every keystroke, so a refresh waits until typing pauses.
@@ -375,33 +374,17 @@ final class AppModel: ObservableObject {
       for: context.timeZone.identifier)
     if invalidateCurrentDay { clearPublishedUsage() }
 
-    if sourceNeedsInvalidation || invalidateCurrentDay {
-      // A source change invalidates the entire displayed history, including the
-      // inactive scope. Wait for obsolete writes before clearing either cache.
-      let invalidationContext = UsageDateContext(
-        now: now, timeZone: context.timeZone,
-        includesYear: sourceNeedsInvalidation || context.includesYear)
-      let source = currentSource
-      if sourceNeedsInvalidation { storedSource = nil }
-      let invalidation = await Task.detached(priority: .userInitiated) {
-        [combinedStore, nonAutomatedStore] in
-        Result {
-          for store in [combinedStore, nonAutomatedStore] {
-            try store.deleteCurrentDaySamples(using: invalidationContext)
-            try store.deleteRefreshWindowRollups(using: invalidationContext)
-          }
-        }
-      }.value
-      guard refreshContextIsCurrent(context, sourceGeneration: sourceGeneration) else { return }
-      do {
-        try invalidation.get()
-        storedSource = source
-        sourceNeedsInvalidation = false
-        defaults.set(false, forKey: DefaultsKey.sourceNeedsInvalidation)
-      } catch {
-        statusMessage = error.localizedDescription
-        return
-      }
+    // A source change invalidates the entire displayed history, including the inactive scope.
+    let source = currentSource
+    let previousSource = storedSource
+    let invalidatesSource = sourceNeedsInvalidation
+    var invalidation: StoreInvalidation?
+    if invalidatesSource || invalidateCurrentDay {
+      invalidation = StoreInvalidation(
+        stores: [combinedStore, nonAutomatedStore],
+        context: UsageDateContext(
+          now: now, timeZone: context.timeZone,
+          includesYear: invalidatesSource || context.includesYear))
     }
 
     refreshMachineLabels(context: context, sourceGeneration: sourceGeneration)
@@ -421,13 +404,20 @@ final class AppModel: ObservableObject {
         serverToken: context.serverToken,
         agentsviewPath: context.agentsviewPath,
         cancellation: context.cancellation)
-      let report = await Task.detached(priority: .userInitiated) {
+      // Unknown while the refresh can be clearing the old history.
+      if sourceNeedsInvalidation { storedSource = nil }
+      let report = await Task.detached(priority: .userInitiated) { [invalidation] in
         Result {
           try service.refresh(
             context: scopeContext, retainedAgents: retainedAgents,
-            yearAgents: retriedYearAgents)
+            yearAgents: retriedYearAgents, invalidation: invalidation)
         }
       }.value
+      if invalidatesSource, let invalidation {
+        settleSource(
+          after: invalidation, from: previousSource, to: source,
+          sourceGeneration: sourceGeneration)
+      }
       guard refreshContextIsCurrent(context, sourceGeneration: sourceGeneration) else { return }
       switch report {
       case .success(let result):
@@ -478,6 +468,24 @@ final class AppModel: ObservableObject {
     if !context.includesYear && needsYearRefresh(context: UsageDateContext()) {
       refreshNow(refreshHistory: false)
     }
+  }
+
+  private func settleSource(
+    after invalidation: StoreInvalidation, from previous: Source?, to source: Source,
+    sourceGeneration: Int
+  ) {
+    switch invalidation.progress {
+    case .pending: storedSource = previous
+    case .started: storedSource = nil
+    case .finished: storedSource = source
+    }
+    sourceNeedsInvalidation = storedSource != currentSource
+    // A database that could not be opened still holds the old history, for the next launch to clear.
+    let missedADatabase = invalidation.progress != .pending && databaseWarning != nil
+    defaults.set(
+      sourceNeedsInvalidation || missedADatabase, forKey: DefaultsKey.sourceNeedsInvalidation)
+    // The old source came back while the other one was being asked.
+    if sourceGeneration != sourceConfigurationGeneration { reloadFromStoreIfTimezoneReady() }
   }
 
   private func refreshContextIsCurrent(
