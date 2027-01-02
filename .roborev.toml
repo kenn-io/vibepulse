@@ -9,8 +9,10 @@ current behavior; check it before calling a documented choice a defect.
 
 Where input comes from:
 - agentsview CLI output and server JSON are external data. The parsers reject empty output,
-  non-finite costs, and invalid calendar date keys. Discovery skips a malformed agent breakdown;
-  daily-total parsing fails the whole report on a malformed row. Both behaviors are intended.
+  non-finite costs, and invalid calendar date keys. An agent that discovery does not list loses its
+  usage, so discovery lists an agent whose cost it cannot read, and fails on a day without a readable
+  list of agents. Daily-total parsing fails the whole report on a malformed row. Both behaviors are
+  intended.
 - The agentsview path and server URL are user settings. A configured path must be an executable
   file; it is never run through a shell. Without one, the app searches the mise shim directory,
   ~/.local/bin and the usual system paths.

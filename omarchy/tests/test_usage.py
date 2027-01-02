@@ -258,17 +258,51 @@ def test_reports_accept_both_ways_agentsview_writes_money():
 
 
 @pytest.mark.parametrize(
-    "row",
+    "change",
     [
-        {"date": "someday", "totalCost": 1},
-        {"date": "2026-12-25", "totalCost": "NaN"},
-        {"date": "2026-12-25", "totalCost": 1, "modelBreakdowns": [{"modelName": "opus"}]},
+        {"date": "someday"},
+        {"totalCost": "NaN"},
+        {"modelBreakdowns": [{"modelName": "opus"}]},
+        {"modelBreakdowns": None},
+        {"machineBreakdowns": {"m1": 1}},
     ],
 )
-def test_a_malformed_row_fails_the_report_instead_of_lowering_the_total(row):
-    good = {"date": "2026-12-24", "totalCost": 1}
+def test_a_malformed_row_fails_the_report_instead_of_lowering_the_total(change):
+    good = {"date": "2026-12-24", "totalCost": 1, "modelBreakdowns": [], "machineBreakdowns": []}
+    assert list(vibepulse.parse_days(json.dumps({"daily": [good]}).encode())) == ["2026-12-24"]
     with pytest.raises(ReportError):
-        vibepulse.parse_days(json.dumps({"daily": [good, row]}).encode())
+        vibepulse.parse_days(json.dumps({"daily": [good, good | change]}).encode())
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"totalCost": 7, "agentBreakdowns": [{"agent": "claude", "spend": 7}]},
+        {"totalCost": 7, "agentBreakdowns": [{"name": "claude", "cost": 7}]},
+        {"totalCost": 7, "agentBreakdowns": []},
+        {"spend": 7},
+    ],
+    ids=["cost", "agent", "empty", "all"],
+)
+def test_an_answer_in_another_format_keeps_the_stored_usage(tmp_path, fields):
+    report(FakeAgentsview({"claude": {"2026-12-25": day(7)}}), "2026-12-25T08:00", tmp_path)
+    answer = json.dumps({"daily": [{"date": "2026-12-25", **fields}]})
+    tool = tmp_path / "agentsview"
+    tool.write_text(f"#!/bin/sh\necho '{answer}'\n")
+    tool.chmod(0o755)
+
+    def source(config, timezone):
+        return vibepulse.CommandSource(Config(agentsview_path=str(tool)), timezone)
+
+    result = report(source, "2026-12-25T09:00", tmp_path)
+
+    assert result["errors"]
+    assert result["todayTotal"] == 7
+
+
+def test_a_day_that_cost_nothing_needs_no_agents():
+    answer = {"daily": [{"date": "2026-12-25", "totalCost": 0, "agentBreakdowns": []}]}
+    assert vibepulse.parse_discovery(json.dumps(answer).encode()).agents == []
 
 
 def test_agentsview_failures_show_their_explanation(tmp_path):

@@ -621,28 +621,7 @@ final class UsageFetcherTests: XCTestCase {
     XCTAssertEqual(try UsageFetcher.parseDiscoveredAgents(data: data), [])
   }
 
-  func testParseDiscoveredAgentsSkipsNonObjectBreakdownEntriesAndReturnsValidAgents() throws {
-    let json = """
-      {
-        "daily": [
-          {
-            "date": "2026-08-07",
-            "agentBreakdowns": [
-              { "agent": "claude", "cost": 5.0 },
-              null
-            ]
-          }
-        ]
-      }
-      """
-
-    let agents = try UsageFetcher.parseDiscoveredAgents(
-      data: try XCTUnwrap(json.data(using: .utf8)))
-
-    XCTAssertEqual(agents.map(\.rawValue), ["claude"])
-  }
-
-  func testParseDiscoveredAgentsSkipsMalformedBreakdownEntriesAndReturnsValidAgents() throws {
+  func testParseDiscoveredAgentsListsAnAgentWhoseCostIsUnreadable() throws {
     let json = """
       {
         "daily": [
@@ -660,10 +639,23 @@ final class UsageFetcherTests: XCTestCase {
     let agents = try UsageFetcher.parseDiscoveredAgents(
       data: try XCTUnwrap(json.data(using: .utf8)))
 
-    XCTAssertEqual(agents.map(\.rawValue), ["claude"])
+    XCTAssertEqual(agents.map(\.rawValue), ["claude", "codex"])
   }
 
-  func testParseDiscoveredAgentsSkipsDaysMissingAgentBreakdowns() throws {
+  func testParseDiscoveredAgentsRejectsACostThatNoAgentExplains() {
+    for fields in [
+      #""totalCost":5"#, #""totalCost":5,"agentBreakdowns":[]"#,
+      #""totalCost":5,"agentBreakdowns":{"claude":5}"#,
+      #""totalCost":5,"agentBreakdowns":[{"agent":"claude","cost":2},{"name":"codex","cost":3}]"#,
+      #""totalCost":5,"agentBreakdowns":[{"agent":"claude","cost":5},null]"#, #""spend":5"#,
+    ] {
+      let json = #"{"daily":[{"date":"2026-08-07",\#(fields)}]}"#
+      XCTAssertThrowsError(
+        try UsageFetcher.parseDiscoveredAgents(data: Data(json.utf8)), fields)
+    }
+  }
+
+  func testParseDiscoveredAgentsAcceptsAFreeDayWithoutAgents() throws {
     let json = """
       {
         "daily": [
@@ -674,7 +666,8 @@ final class UsageFetcherTests: XCTestCase {
             ]
           },
           {
-            "date": "2026-08-07"
+            "date": "2026-08-07",
+            "totalCost": 0
           }
         ]
       }
@@ -686,11 +679,21 @@ final class UsageFetcherTests: XCTestCase {
     XCTAssertEqual(agents.map(\.rawValue), ["claude"])
   }
 
-  func testParseDiscoveredAgentsSkipsAllMalformedBreakdownEntriesAndReturnsEmpty() throws {
-    let data = try XCTUnwrap(
-      #"{"daily":[{"date":"2026-07-02","agentBreakdowns":[{"agent":"future-agent"}]}]}"#
-        .data(using: .utf8))
+  func testAnAnswerInAnotherFormatKeepsTheStoredUsage() throws {
+    let context = UsageDateContext()
+    let store = try UsageStore(path: ":memory:")
+    try store.upsertDailyTotals(
+      tool: .codex, totals: [DailyTotal(dateKey: context.todayKey, cost: 7)], dateContext: context)
+    for breakdown in [#"{"agent":"codex","spend":7}"#, #"{"name":"codex","cost":7}"#] {
+      let report =
+        #"{"daily":[{"date":"\#(context.todayKey)","spend":7,"totalCost":"?","#
+        + #""agentBreakdowns":[\#(breakdown)]}]}"#
+      let fetcher = UsageFetcher(commandRunner: { _ in Data(report.utf8) })
+      let result = try? UsageRefreshService(fetcher: fetcher, store: store).refresh(
+        context: context)
 
-    XCTAssertEqual(try UsageFetcher.parseDiscoveredAgents(data: data), [])
+      XCTAssertNotEqual(result?.importErrors, [], breakdown)
+      XCTAssertEqual(store.dailyTotal(for: context.todayKey, tool: .codex), 7, breakdown)
+    }
   }
 }
