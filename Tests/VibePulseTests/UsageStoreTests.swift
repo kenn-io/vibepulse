@@ -4,6 +4,57 @@ import XCTest
 @testable import VibePulse
 
 final class UsageStoreTests: XCTestCase {
+  func testAReadThatFailsIsReportedInsteadOfLookingEmpty() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let context = UsageDateContext()
+    let store = try UsageStore(path: url.path)
+    try store.upsertDailyTotals(
+      tool: .codex, totals: [DailyTotal(dateKey: context.todayKey, cost: 7)], dateContext: context)
+    XCTAssertEqual(store.dailyTotal(for: context.todayKey, tool: .codex), 7)
+    XCTAssertNil(store.takeReadError())
+
+    var other: OpaquePointer?
+    XCTAssertEqual(sqlite3_open(url.path, &other), SQLITE_OK)
+    XCTAssertEqual(sqlite3_exec(other, "DROP TABLE daily_rollups;", nil, nil, nil), SQLITE_OK)
+    sqlite3_close(other)
+
+    XCTAssertTrue(store.fetchDailyRollups(since: context.todayKey).isEmpty)
+    XCTAssertNotNil(store.takeReadError())
+    XCTAssertNil(store.takeReadError())
+    XCTAssertNil(store.dailyTotal(for: context.todayKey, tool: .codex))
+    XCTAssertNotNil(store.takeReadError())
+  }
+
+  func testSamplesOfEarlierDaysAreDeletedAndTotalsStay() throws {
+    let context = UsageDateContext()
+    let yesterday = context.startOfToday.addingTimeInterval(-1)
+    let store = try UsageStore(path: ":memory:")
+    for (date, cost) in [(yesterday, 3.0), (context.startOfToday, 4.0)] {
+      let day = UsageDateContext(now: date)
+      try store.upsertDailyTotals(
+        tool: .codex, totals: [DailyTotal(dateKey: day.todayKey, cost: cost)], dateContext: day)
+      try store.insertSample(tool: .codex, totalCost: cost, recordedAt: date, dateContext: day)
+      try store.insertModelSample(
+        tool: .codex, modelName: "model", totalCost: cost, recordedAt: date, dateContext: day)
+      try store.insertMachineSample(
+        tool: .codex, machineName: "machine", totalCost: cost, recordedAt: date, dateContext: day)
+    }
+
+    try store.deleteSamplesOfEarlierDays(using: context)
+
+    let start = yesterday.addingTimeInterval(-1)
+    let end = context.startOfNextDay
+    XCTAssertEqual(
+      store.fetchSamples(tool: .codex, from: start, to: end).map(\.totalCost), [4])
+    XCTAssertEqual(
+      store.fetchModelSamples(tools: [.codex], from: start, to: end).map(\.totalCost), [4])
+    XCTAssertEqual(
+      store.fetchMachineSamples(tools: [.codex], from: start, to: end).map(\.totalCost), [4])
+    XCTAssertEqual(
+      store.dailyTotal(for: UsageDateContext(now: yesterday).todayKey, tool: .codex), 3)
+  }
+
   func testMigrationNormalizesLegacyRollupsBeforeBoundedReads() throws {
     let path = temporaryStorePath()
     defer { try? FileManager.default.removeItem(atPath: path) }

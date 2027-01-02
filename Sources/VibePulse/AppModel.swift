@@ -21,6 +21,8 @@ final class AppModel: ObservableObject {
   @Published var statusMessage: String?
   /// Set for the whole run when a database could not be opened at launch.
   let databaseWarning: String?
+  /// Set while stored usage is missing from the totals because it could not be read.
+  @Published private(set) var databaseReadError: String?
   @Published var isRefreshing = false
   @Published var isMaintaining = false
   @Published var chartMode: ChartMode = .today {
@@ -685,6 +687,9 @@ final class AppModel: ObservableObject {
       from: machineRollups, dateKey: context.todayKey)
     let combined = totals.reduce(0) { $0 + $1.totalCost }
     menuTotalText = Formatters.currencyString(combined)
+    databaseReadError = store.takeReadError().map {
+      "Some stored usage could not be read, so totals can be too low. \($0)"
+    }
   }
 
   private func reloadFromStoreIfTimezoneReady() {

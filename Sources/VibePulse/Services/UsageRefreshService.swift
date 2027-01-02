@@ -37,6 +37,7 @@ final class UsageRefreshService: @unchecked Sendable {
         fetcher: fetcher, agent: $0,
         context: yearAgents.contains($0) ? context.includingYear() : context)
     }
+    try store.deleteSamplesOfEarlierDays(using: context)
     let queue = OperationQueue()
     queue.maxConcurrentOperationCount = 2
     queue.addOperations(reports, waitUntilFinished: true)
