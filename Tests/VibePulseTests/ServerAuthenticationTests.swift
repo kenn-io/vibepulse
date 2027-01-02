@@ -104,6 +104,40 @@ final class ServerAuthenticationTests: XCTestCase {
       try UsageFetcher().fetchMachineLabels(using: UsageDateContext(serverURL: server)))
   }
 
+  func testARequestWithATokenIsNotRedirectedToAnotherServer() throws {
+    func redirect(
+      from: String, to: String, token: String?
+    ) throws -> URL? {
+      var request = URLRequest(url: try XCTUnwrap(URL(string: from)))
+      request.setValue(token, forHTTPHeaderField: "Authorization")
+      let response = try XCTUnwrap(
+        HTTPURLResponse(
+          url: XCTUnwrap(request.url), statusCode: 302, httpVersion: nil, headerFields: nil))
+      var followed: URL?
+      // The task is never started.
+      ServerRedirectPolicy().urlSession(
+        .shared, task: URLSession.shared.dataTask(with: request),
+        willPerformHTTPRedirection: response,
+        newRequest: URLRequest(url: try XCTUnwrap(URL(string: to)))
+      ) { followed = $0?.url }
+      return followed
+    }
+
+    let server = "https://archive.example.com/api"
+    for other in [
+      "https://login.example.com/api", "http://archive.example.com/api",
+      "https://archive.example.com:8443/api",
+    ] {
+      XCTAssertNil(try redirect(from: server, to: other, token: "Bearer test-token"), other)
+      XCTAssertEqual(
+        try redirect(from: server, to: other, token: nil)?.absoluteString, other)
+    }
+    let sameServer = "https://archive.example.com:443/moved"
+    XCTAssertEqual(
+      try redirect(from: server, to: sameServer, token: "Bearer test-token")?.absoluteString,
+      sameServer)
+  }
+
   func testUsageAndMachineRequestsCarryTheCapturedToken() throws {
     var requests: [URLRequest] = []
     let fetcher = UsageFetcher(requestLoader: { request in

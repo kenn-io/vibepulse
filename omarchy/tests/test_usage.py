@@ -377,6 +377,41 @@ def test_an_answer_that_is_cut_off_fails_like_any_other(server, path, message):
         source.days("claude", date(2026, 12, 1))
 
 
+def test_a_server_on_this_computer_is_not_asked_through_a_proxy(server, token_file, monkeypatch):
+    url, requests = server
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    # Nothing listens there, so a request through the proxy fails.
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+
+    vibepulse.ServerSource(Config(server=url, server_token_file=token_file), TIMEZONE).days(
+        "claude", date(2026, 12, 1)
+    )
+
+    assert [authorization for _, authorization in requests] == ["Bearer secret"]
+
+
+@pytest.mark.parametrize(
+    ("limit", "message"),
+    [("SERVER_ANSWER_SIZE_LIMIT", "too large"), ("SERVER_ANSWER_TIME_LIMIT", "did not finish")],
+)
+def test_an_answer_without_end_is_given_up(server, monkeypatch, limit, message):
+    url, _ = server
+    monkeypatch.setattr(vibepulse, limit, -1)
+    with pytest.raises(ReportError, match=message):
+        vibepulse.ServerSource(Config(server=url), TIMEZONE).days("claude", date(2026, 12, 1))
+
+
+@pytest.mark.parametrize("text", ["secret\nnote", "secret\x00", "s\u00e9cret"])
+def test_a_token_that_cannot_be_sent_is_not_repeated(tmp_path, text):
+    path = tmp_path / "token"
+    path.write_text(text)
+    config = Config(server="http://127.0.0.1:1", server_token_file=str(path))
+    with pytest.raises(ReportError, match="only the token") as error:
+        vibepulse.ServerSource(config, TIMEZONE)
+    assert "cret" not in str(error.value)
+
+
 def test_a_token_is_not_sent_unencrypted_to_another_computer(token_file):
     config = Config(server="http://archive.example.com", server_token_file=token_file)
     with pytest.raises(ReportError, match="HTTPS"):

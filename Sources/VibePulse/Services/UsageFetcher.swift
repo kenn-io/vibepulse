@@ -154,7 +154,10 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
   private static let session: URLSession = {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.urlCache = nil
-    return URLSession(configuration: configuration)
+    // The default of seven days would let a slow answer hold back every later refresh.
+    configuration.timeoutIntervalForResource = 10 * 60
+    return URLSession(
+      configuration: configuration, delegate: ServerRedirectPolicy(), delegateQueue: nil)
   }()
 
   // Refresh workers use a synchronous fetching contract on background threads.
@@ -538,6 +541,25 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
   }
 }
 
+/// Keeps a request with the server token on the server that the token was entered for.
+final class ServerRedirectPolicy: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    let hasToken = task.originalRequest?.value(forHTTPHeaderField: "Authorization") != nil
+    let staysOnServer = Self.origin(of: task.originalRequest?.url) == Self.origin(of: request.url)
+    completionHandler(!hasToken || staysOnServer ? request : nil)
+  }
+
+  private static func origin(of url: URL?) -> [String?] {
+    let scheme = url?.scheme?.lowercased()
+    let port = url?.port ?? (scheme == "https" ? 443 : 80)
+    return [scheme, url?.host?.lowercased(), String(port)]
+  }
+}
+
 extension UInt8 {
   fileprivate var isASCIIWhitespace: Bool { [0x20, 0x09, 0x0A, 0x0D].contains(self) }
 }
@@ -547,6 +569,8 @@ extension UsageFetcher.FetchError: LocalizedError {
     switch self {
     case .commandFailed(let output):
       return UsageFetcher.commandFailureReason(output)
+    case .serverFailed(let status, _) where (300..<400).contains(status):
+      return "The server sent VibePulse to another address. Check the address in Settings."
     case .serverFailed(let status, let reason):
       return reason.map { "Server returned HTTP \(status): \($0)" }
         ?? "Server returned HTTP \(status)."
