@@ -70,7 +70,9 @@ Each refresh runs in two stages, orchestrated by
    --since 30d --timezone <tz>` once. This also performs agentsview's
    on-demand sync. `UsageFetcher.parseDiscoveredAgents` sums the `cost`
    field across every `agentBreakdowns` row by exact agent identifier and
-   keeps only identifiers whose summed cost is greater than zero. The
+   keeps identifiers whose summed cost is greater than zero. An agent whose
+   cost cannot be read is kept too, because its own report then decides. A day
+   without a readable list of agents fails discovery, unless it cost nothing. The
    result becomes the new `discoveredAgents` list, persisted as the last
    successful discovery set.
 2. **Import every discovered agent**, regardless of its enabled/disabled

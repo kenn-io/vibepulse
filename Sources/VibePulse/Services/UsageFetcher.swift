@@ -383,6 +383,9 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     throw FetchError.agentsviewNotFound(nil)
   }
 
+  /// Agents with positive total cost. An agent that is not listed loses its stored usage, so one
+  /// whose cost cannot be read is listed, and its own report decides. A day without a readable
+  /// list of agents fails the report, unless it cost nothing.
   static func parseDiscoveredAgents(data: Data) throws -> [UsageAgent] {
     if let text = String(data: data, encoding: .utf8),
       text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -398,27 +401,34 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     }
 
     var costByAgent: [String: Double] = [:]
+    var agentsWithUnknownCost: Set<String> = []
     for dailyRow in dailyRows {
-      guard let breakdowns = dailyRow["agentBreakdowns"] as? [Any] else {
-        continue
-      }
+      let breakdowns = dailyRow["agentBreakdowns"] as? [Any] ?? []
+      var isExplained = !breakdowns.isEmpty
       for rawBreakdown in breakdowns {
         guard
           let breakdown = rawBreakdown as? [String: Any],
           let rawAgent = breakdown["agent"] as? String,
-          !rawAgent.isEmpty,
-          let cost = parseNumber(breakdown["cost"])
+          !rawAgent.isEmpty
         else {
+          isExplained = false
           continue
         }
-        costByAgent[rawAgent, default: 0] += cost
+        if let cost = parseNumber(breakdown["cost"]) {
+          costByAgent[rawAgent, default: 0] += cost
+        } else {
+          agentsWithUnknownCost.insert(rawAgent)
+        }
+      }
+      guard isExplained || parseNumber(dailyRow["totalCost"]) == 0 else {
+        throw FetchError.invalidOutput
       }
     }
 
     return
-      costByAgent
-      .filter { $0.value > 0 }
-      .map { UsageAgent($0.key) }
+      agentsWithUnknownCost
+      .union(costByAgent.filter { $0.value > 0 }.keys)
+      .map { UsageAgent($0) }
       .sorted()
   }
 

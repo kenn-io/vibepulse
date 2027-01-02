@@ -64,6 +64,13 @@ class SignedOut(ReportError):
     kind = "signedOut"
 
 
+class UnreadableUsage(ReportError):
+    """agentsview answered in another format, which must not be taken for no usage."""
+
+    def __init__(self) -> None:
+        super().__init__("agentsview returned a usage row VibePulse can't read.")
+
+
 class UsedTheModel(ReportError):
     """The tool spent a model turn instead of answering. It must not be asked again."""
 
@@ -347,17 +354,28 @@ def _parse_report(data: bytes) -> tuple[dict[str, Any], list[Any]]:
 
 
 def parse_discovery(data: bytes) -> Discovery:
-    """Agents with positive total cost. A malformed breakdown is skipped, not fatal."""
+    """Agents with positive total cost.
+
+    An agent that is not listed loses its stored usage, so one whose cost cannot be read is listed,
+    and its own report decides. A day without a readable list of agents fails the report, unless it
+    cost nothing.
+    """
     report, rows = _parse_report(data)
     costs: dict[str, float] = {}
     for row in rows:
-        breakdowns = row.get("agentBreakdowns") if isinstance(row, dict) else None
+        if not isinstance(row, dict):
+            raise UnreadableUsage
+        breakdowns = row.get("agentBreakdowns")
+        explained = isinstance(breakdowns, list) and bool(breakdowns)
         for item in breakdowns if isinstance(breakdowns, list) else []:
-            if not isinstance(item, dict):
+            agent = item.get("agent") if isinstance(item, dict) else None
+            if not isinstance(agent, str) or not agent:
+                explained = False
                 continue
-            agent, cost = item.get("agent"), parse_number(item.get("cost"))
-            if isinstance(agent, str) and agent and cost is not None:
-                costs[agent] = costs.get(agent, 0) + cost
+            cost = parse_number(item.get("cost"))
+            costs[agent] = costs.get(agent, 0) + (math.inf if cost is None else cost)
+        if not explained and parse_number(row.get("totalCost")) != 0:
+            raise UnreadableUsage
     return Discovery(
         agents=sorted(agent for agent, cost in costs.items() if cost > 0),
         machine_labels=parse_machine_labels(report),
@@ -376,7 +394,7 @@ def parse_days(data: bytes) -> dict[str, DayUsage]:
 
     def breakdown(row: dict[str, Any], key: str, name_key: str) -> dict[str, float]:
         costs: dict[str, float] = {}
-        for item in row.get(key) or []:
+        for item in row[key]:
             # Usage from an account rather than a machine has an empty machine name.
             name, cost = item[name_key], parse_number(item["cost"])
             if not isinstance(name, str) or cost is None:
@@ -397,7 +415,7 @@ def parse_days(data: bytes) -> dict[str, DayUsage]:
                 machines=breakdown(row, "machineBreakdowns", "machineName"),
             )
         except (KeyError, TypeError, ValueError, AttributeError) as error:
-            raise ReportError("agentsview returned a usage row VibePulse can't read.") from error
+            raise UnreadableUsage from error
     return days
 
 
