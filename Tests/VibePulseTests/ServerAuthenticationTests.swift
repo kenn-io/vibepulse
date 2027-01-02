@@ -26,8 +26,9 @@ final class ServerAuthenticationTests: XCTestCase {
     XCTAssertEqual(model.agentsviewServerToken, "stored-token")
     model.setServerToken(" edited-token\n")
     XCTAssertEqual(try tokens.read(server: "https://archive.example.com"), "edited-token")
-    XCTAssertTrue(defaults.bool(forKey: "usageSourceNeedsInvalidation"))
+    XCTAssertFalse(defaults.bool(forKey: "usageSourceNeedsInvalidation"))
     model.agentsviewServerURL = "https://other.example.com"
+    XCTAssertTrue(defaults.bool(forKey: "usageSourceNeedsInvalidation"))
     XCTAssertEqual(model.agentsviewServerToken, "")
     model.agentsviewServerURL = "https://archive.example.com"
     XCTAssertEqual(model.agentsviewServerToken, "edited-token")
