@@ -522,9 +522,10 @@ final class UsageFetcherTests: XCTestCase {
 
   func testParseDailyTotalsAddsTheSmallestOfManyNamesUp() throws {
     let long = String(repeating: "x", count: 300)
-    let costs = (1...60).map { ("m\($0)", Double($0)) } + [(long, 100)]
-    let models = costs.map { #"{"modelName":"\#($0.0)","cost":\#($0.1)}"# }
-    let machines = costs.map { #"{"machineName":"\#($0.0)","cost":\#($0.1)}"# }
+    var costs = [long: 100.0]
+    for number in 1...60 { costs["m\(number)"] = Double(number) }
+    let models = costs.map { #"{"modelName":"\#($0.key)","cost":\#($0.value)}"# }
+    let machines = costs.map { #"{"machineName":"\#($0.key)","cost":\#($0.value)}"# }
     let json = #"""
       {"daily":[{"date":"2026-07-17","totalCost":1930,
         "modelBreakdowns":[\#(models.joined(separator: ","))],
@@ -533,10 +534,11 @@ final class UsageFetcherTests: XCTestCase {
 
     let day = try XCTUnwrap(UsageFetcher.parseDailyTotals(data: Data(json.utf8)).first)
 
-    let byModel = try XCTUnwrap(day.modelBreakdowns).map { ($0.modelName, $0.cost) }
-    let byMachine = try XCTUnwrap(day.machineBreakdowns).map { ($0.machineName, $0.cost) }
-    for rows in [byModel, byMachine] {
-      let named = Dictionary(uniqueKeysWithValues: rows)
+    let keptModels = try XCTUnwrap(day.modelBreakdowns)
+    let keptMachines = try XCTUnwrap(day.machineBreakdowns)
+    let byModel = Dictionary(uniqueKeysWithValues: keptModels.map { ($0.modelName, $0.cost) })
+    let byMachine = Dictionary(uniqueKeysWithValues: keptMachines.map { ($0.machineName, $0.cost) })
+    for named in [byModel, byMachine] {
       XCTAssertEqual(named.count, 51)
       XCTAssertEqual(named[String(repeating: "x", count: 200)], 100)
       XCTAssertEqual(named["m12"], 12)
