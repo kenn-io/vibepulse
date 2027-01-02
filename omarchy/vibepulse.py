@@ -41,7 +41,11 @@ STATE_VERSION = 1
 # The first command after an agentsview upgrade can rebuild its whole archive, and stopping it
 # would restart that work on every refresh. The limit only has to end a real hang.
 AGENTSVIEW_TIME_LIMIT = 30 * 60
+# A server that sends nothing for this long has stopped answering.
 SERVER_TIME_LIMIT = 60
+# A slow or endless answer would otherwise hold back every later refresh.
+SERVER_ANSWER_TIME_LIMIT = 10 * 60
+SERVER_ANSWER_SIZE_LIMIT = 64 * 1024 * 1024
 # Answers take a few seconds. The limit only has to end a hang.
 LIMIT_TIME_LIMIT = 60
 
@@ -467,6 +471,9 @@ class ServerSource:
             raise ReportError(f"The server token could not be read from {path}.") from error
         if not token:
             raise ReportError(f"The server token file is empty: {path}")
+        # An error about an invalid header would repeat the token.
+        if not token.isascii() or not token.isprintable():
+            raise ReportError(f"The server token file must hold only the token: {path}")
         return token
 
     def discover(self, since: date) -> Discovery:
@@ -496,14 +503,18 @@ class ServerSource:
         if self.token:
             # Unredirected, so that another host is never sent the token.
             request.add_unredirected_header("Authorization", f"Bearer {self.token}")
+        host = urllib.parse.urlsplit(self.config.server).hostname or ""
+        # A proxy cannot reach this computer's own server, and would see the token.
+        proxies = [urllib.request.ProxyHandler({})] if is_loopback(host) else []
         try:
-            with urllib.request.urlopen(request, timeout=SERVER_TIME_LIMIT) as response:
-                data = response.read()
+            opener = urllib.request.build_opener(*proxies)
+            with opener.open(request, timeout=SERVER_TIME_LIMIT) as response:
+                data = read_answer(response)
         except urllib.error.HTTPError as error:
             reason = None
             # The status is still worth showing when its explanation is cut off.
-            with contextlib.suppress(OSError, http.client.HTTPException):
-                reason = json_error_reason(error.read())
+            with contextlib.suppress(OSError, http.client.HTTPException, ReportError):
+                reason = json_error_reason(read_answer(error))
             detail = f": {reason}" if reason else "."
             raise ReportError(f"The server returned HTTP {error.code}{detail}") from error
         except (OSError, ValueError) as error:
@@ -516,6 +527,21 @@ class ServerSource:
         if not data.lstrip().startswith(b"{"):
             raise ReportError("The server address doesn't seem to be an AgentsView server.")
         return data
+
+
+def read_answer(response: Any) -> bytes:
+    deadline = time.monotonic() + SERVER_ANSWER_TIME_LIMIT
+    data = bytearray()
+    while chunk := response.read1(65536):
+        data += chunk
+        if len(data) > SERVER_ANSWER_SIZE_LIMIT:
+            raise ReportError("The server's answer is too large.")
+        if time.monotonic() > deadline:
+            raise ReportError("The server did not finish its answer within 10 minutes.")
+    # Unlike read(), read1() does not report an answer that was cut off.
+    if missing := getattr(response, "length", None):
+        raise http.client.IncompleteRead(bytes(data), missing)
+    return bytes(data)
 
 
 def is_loopback(host: str) -> bool:
