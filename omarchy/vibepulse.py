@@ -64,6 +64,12 @@ class SignedOut(ReportError):
     kind = "signedOut"
 
 
+class NoAnswer(ReportError):
+    """The tool gave no usable answer, and may have sent the question to a model."""
+
+    kind = "noAnswer"
+
+
 class UsedTheModel(ReportError):
     """The tool spent a model turn instead of answering. It must not be asked again."""
 
@@ -951,9 +957,14 @@ def iso_timestamp(value: Any) -> float | None:
 
 def unreadable(provider: str) -> ReportError:
     command = LIMIT_COMMANDS[provider]
-    return ReportError(
-        f"This version of {command} reports limits in a format VibePulse can't read."
+    return no_answer(
+        provider, f"This version of {command} reports limits in a format VibePulse can't read."
     )
+
+
+def no_answer(provider: str, reason: str) -> ReportError:
+    # Codex is asked through an interface that starts no model turn.
+    return ReportError(reason) if provider == "codex" else NoAnswer(reason)
 
 
 def reading(windows: list[dict[str, Any]], as_of: float) -> dict[str, Any]:
@@ -1160,7 +1171,7 @@ def read_limits(provider: str) -> dict[str, Any]:
             raise exit_error(result)
         return parse_antigravity(result.stdout, time.time())
     except subprocess.TimeoutExpired as error:
-        raise ReportError("No answer within a minute.") from error
+        raise no_answer(provider, "No answer within a minute.") from error
     except OSError as error:
         raise ReportError(f"{command}: {error.strerror}.") from error
 

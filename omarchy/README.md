@@ -80,9 +80,10 @@ Python's standard library. The panels draw what it returns.
   first refresh of the day.
 - **Limits** come from each vendor's own tool, which uses its own login. VibePulse
   never reads a credential. Checking starts no model turn, happens at most once a
-  minute, and is kept in memory only. If a tool ever answers by using the model,
-  VibePulse does not ask it again until you remove and restore the provider or
-  restart the shell.
+  minute, and is kept in memory only. If a tool ever answers by using the model, or
+  Claude Code or Antigravity gives no usable answer three times in a row, VibePulse
+  does not ask it again until you remove and restore the provider or restart the
+  shell.
 - A failed refresh keeps the last numbers and shows the reason. Limits are the
   exception when you are signed out or the account reports none, because the numbers
   may belong to the account used before.
