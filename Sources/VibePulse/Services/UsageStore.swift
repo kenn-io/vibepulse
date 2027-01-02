@@ -17,6 +17,8 @@ final class UsageStore: @unchecked Sendable {
 
   private let db: OpaquePointer?
   private let queue = DispatchQueue(label: "vibepulse.store")
+  // Reads return what they have, so that one damaged table leaves the rest of the menu usable.
+  private var readError: String?
   private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
   static func defaultStore(includeAutomated: Bool = true) throws -> UsageStore {
@@ -132,6 +134,14 @@ final class UsageStore: @unchecked Sendable {
     }
   }
 
+  /// Why a read since the last call is missing usage, or nil.
+  func takeReadError() -> String? {
+    queue.sync {
+      defer { readError = nil }
+      return readError
+    }
+  }
+
   func fetchSamples(tool: UsageAgent, from start: Date, to end: Date) -> [UsageSample] {
     queue.sync {
       let sql = """
@@ -146,7 +156,7 @@ final class UsageStore: @unchecked Sendable {
           bindText(statement, index: 1, value: tool.rawValue)
           sqlite3_bind_double(statement, 2, start.timeIntervalSince1970)
           sqlite3_bind_double(statement, 3, end.timeIntervalSince1970)
-          while sqlite3_step(statement) == SQLITE_ROW {
+          try forEachRow(of: statement) {
             let recordedAt = Date(timeIntervalSince1970: sqlite3_column_double(statement, 0))
             let totalCost = sqlite3_column_double(statement, 1)
             let deltaCost = sqlite3_column_double(statement, 2)
@@ -156,6 +166,7 @@ final class UsageStore: @unchecked Sendable {
           }
         }
       } catch {
+        readError = error.localizedDescription
         return []
       }
       return results
@@ -175,14 +186,15 @@ final class UsageStore: @unchecked Sendable {
       var agents = Set<UsageAgent>()
       do {
         try withStatement(sql) { statement in
-          while sqlite3_step(statement) == SQLITE_ROW {
-            guard let toolCString = sqlite3_column_text(statement, 0) else { continue }
+          try forEachRow(of: statement) {
+            guard let toolCString = sqlite3_column_text(statement, 0) else { return }
             let rawValue = String(cString: toolCString)
-            guard !rawValue.isEmpty else { continue }
+            guard !rawValue.isEmpty else { return }
             agents.insert(UsageAgent(rawValue))
           }
         }
       } catch {
+        readError = error.localizedDescription
         return []
       }
       return agents.sorted()
@@ -206,25 +218,26 @@ final class UsageStore: @unchecked Sendable {
         try withStatement(sql) { statement in
           bindText(statement, index: 1, value: dateKey)
           if let endDateKey { bindText(statement, index: 2, value: endDateKey) }
-          while sqlite3_step(statement) == SQLITE_ROW {
+          try forEachRow(of: statement) {
             guard let dateKeyCString = sqlite3_column_text(statement, 0),
               let toolCString = sqlite3_column_text(statement, 1)
             else {
-              continue
+              return
             }
             let rawKey = String(cString: dateKeyCString)
-            guard let normalizedKey = dates.normalizedKey(from: rawKey) else { continue }
+            guard let normalizedKey = dates.normalizedKey(from: rawKey) else { return }
             if normalizedKey < dateKey || normalizedKey > (endDateKey ?? normalizedKey) {
-              continue
+              return
             }
             let toolRaw = String(cString: toolCString)
-            guard !toolRaw.isEmpty else { continue }
+            guard !toolRaw.isEmpty else { return }
             let tool = UsageAgent(toolRaw)
             let totalCost = sqlite3_column_double(statement, 2)
             results.append(DailyRollup(dateKey: normalizedKey, tool: tool, totalCost: totalCost))
           }
         }
       } catch {
+        readError = error.localizedDescription
         return []
       }
       return results.sorted { $0.dateKey < $1.dateKey }
@@ -250,20 +263,20 @@ final class UsageStore: @unchecked Sendable {
         try withStatement(sql) { statement in
           bindText(statement, index: 1, value: dateKey)
           if let endDateKey { bindText(statement, index: 2, value: endDateKey) }
-          while sqlite3_step(statement) == SQLITE_ROW {
+          try forEachRow(of: statement) {
             guard let dateKeyCString = sqlite3_column_text(statement, 0),
               let toolCString = sqlite3_column_text(statement, 1),
               let modelNameCString = sqlite3_column_text(statement, 2)
             else {
-              continue
+              return
             }
             let rawKey = String(cString: dateKeyCString)
-            guard let normalizedKey = dates.normalizedKey(from: rawKey) else { continue }
+            guard let normalizedKey = dates.normalizedKey(from: rawKey) else { return }
             if normalizedKey < dateKey || normalizedKey > (endDateKey ?? normalizedKey) {
-              continue
+              return
             }
             let toolRaw = String(cString: toolCString)
-            guard toolValues.contains(toolRaw), !toolRaw.isEmpty else { continue }
+            guard toolValues.contains(toolRaw), !toolRaw.isEmpty else { return }
             let tool = UsageAgent(toolRaw)
             let modelName = String(cString: modelNameCString)
             let totalCost = sqlite3_column_double(statement, 3)
@@ -276,6 +289,7 @@ final class UsageStore: @unchecked Sendable {
           }
         }
       } catch {
+        readError = error.localizedDescription
         return []
       }
       return results.sorted {
@@ -309,23 +323,23 @@ final class UsageStore: @unchecked Sendable {
         try withStatement(sql) { statement in
           bindText(statement, index: 1, value: dateKey)
           if let endDateKey { bindText(statement, index: 2, value: endDateKey) }
-          while sqlite3_step(statement) == SQLITE_ROW {
+          try forEachRow(of: statement) {
             guard
               let dateCString = sqlite3_column_text(statement, 0),
               let toolCString = sqlite3_column_text(statement, 1),
               let machineNameCString = sqlite3_column_text(statement, 2)
             else {
-              continue
+              return
             }
             let rawKey = String(cString: dateCString)
-            guard let normalizedKey = dates.normalizedKey(from: rawKey) else { continue }
+            guard let normalizedKey = dates.normalizedKey(from: rawKey) else { return }
             if normalizedKey < dateKey || normalizedKey > (endDateKey ?? normalizedKey) {
-              continue
+              return
             }
             let toolRaw = String(cString: toolCString)
-            guard !toolRaw.isEmpty else { continue }
+            guard !toolRaw.isEmpty else { return }
             let tool = UsageAgent(toolRaw)
-            guard allowedTools.contains(tool) else { continue }
+            guard allowedTools.contains(tool) else { return }
             let machineName = String(cString: machineNameCString)
             let totalCost = sqlite3_column_double(statement, 3)
             results.append(
@@ -337,6 +351,7 @@ final class UsageStore: @unchecked Sendable {
           }
         }
       } catch {
+        readError = error.localizedDescription
         return []
       }
       return results.sorted {
@@ -363,12 +378,15 @@ final class UsageStore: @unchecked Sendable {
         return try withStatement(sql) { statement in
           bindText(statement, index: 1, value: dateKey)
           bindText(statement, index: 2, value: tool.rawValue)
-          if sqlite3_step(statement) == SQLITE_ROW {
+          let result = sqlite3_step(statement)
+          if result == SQLITE_ROW {
             return sqlite3_column_double(statement, 0)
           }
+          guard result == SQLITE_DONE else { throw StoreError.executeFailed(errorMessage) }
           return nil
         }
       } catch {
+        readError = error.localizedDescription
         return nil
       }
     }
@@ -388,16 +406,19 @@ final class UsageStore: @unchecked Sendable {
           bindText(statement, index: 1, value: tool.rawValue)
           sqlite3_bind_double(statement, 2, start.timeIntervalSince1970)
           sqlite3_bind_double(statement, 3, end.timeIntervalSince1970)
-          if sqlite3_step(statement) == SQLITE_ROW {
+          let result = sqlite3_step(statement)
+          if result == SQLITE_ROW {
             let recordedAt = Date(timeIntervalSince1970: sqlite3_column_double(statement, 0))
             let totalCost = sqlite3_column_double(statement, 1)
             let deltaCost = sqlite3_column_double(statement, 2)
             return UsageSample(
               tool: tool, recordedAt: recordedAt, totalCost: totalCost, deltaCost: deltaCost)
           }
+          guard result == SQLITE_DONE else { throw StoreError.executeFailed(errorMessage) }
           return nil
         }
       } catch {
+        readError = error.localizedDescription
         return nil
       }
     }
@@ -428,6 +449,27 @@ final class UsageStore: @unchecked Sendable {
             if let tool {
               bindText(statement, index: 4, value: tool.rawValue)
             }
+            if sqlite3_step(statement) != SQLITE_DONE {
+              throw StoreError.executeFailed(errorMessage)
+            }
+          }
+        }
+        try execute("COMMIT;")
+      } catch {
+        try? execute("ROLLBACK;")
+        throw error
+      }
+    }
+  }
+
+  /// Samples draw only the line of the current day.
+  func deleteSamplesOfEarlierDays(using context: UsageDateContext) throws {
+    try queue.sync {
+      do {
+        try execute("BEGIN IMMEDIATE TRANSACTION;")
+        for table in ["samples", "model_samples", "machine_samples"] {
+          try withStatement("DELETE FROM \(table) WHERE recorded_at < ?;") { statement in
+            sqlite3_bind_double(statement, 1, context.startOfToday.timeIntervalSince1970)
             if sqlite3_step(statement) != SQLITE_DONE {
               throw StoreError.executeFailed(errorMessage)
             }
@@ -530,14 +572,14 @@ final class UsageStore: @unchecked Sendable {
         try withStatement(sql) { statement in
           sqlite3_bind_double(statement, 1, start.timeIntervalSince1970)
           sqlite3_bind_double(statement, 2, end.timeIntervalSince1970)
-          while sqlite3_step(statement) == SQLITE_ROW {
+          try forEachRow(of: statement) {
             guard let toolCString = sqlite3_column_text(statement, 0),
               let modelNameCString = sqlite3_column_text(statement, 1)
             else {
-              continue
+              return
             }
             let toolRaw = String(cString: toolCString)
-            guard toolValues.contains(toolRaw), !toolRaw.isEmpty else { continue }
+            guard toolValues.contains(toolRaw), !toolRaw.isEmpty else { return }
             let tool = UsageAgent(toolRaw)
             let modelName = String(cString: modelNameCString)
             let recordedAt = Date(timeIntervalSince1970: sqlite3_column_double(statement, 2))
@@ -553,6 +595,7 @@ final class UsageStore: @unchecked Sendable {
           }
         }
       } catch {
+        readError = error.localizedDescription
         return []
       }
       return results
@@ -630,15 +673,15 @@ final class UsageStore: @unchecked Sendable {
         try withStatement(sql) { statement in
           sqlite3_bind_double(statement, 1, start.timeIntervalSince1970)
           sqlite3_bind_double(statement, 2, end.timeIntervalSince1970)
-          while sqlite3_step(statement) == SQLITE_ROW {
+          try forEachRow(of: statement) {
             guard let toolCString = sqlite3_column_text(statement, 0),
               let machineNameCString = sqlite3_column_text(statement, 1)
             else {
-              continue
+              return
             }
             let toolRaw = String(cString: toolCString)
             guard toolValues.contains(toolRaw), !toolRaw.isEmpty else {
-              continue
+              return
             }
             let tool = UsageAgent(toolRaw)
             let machineName = String(cString: machineNameCString)
@@ -655,6 +698,7 @@ final class UsageStore: @unchecked Sendable {
           }
         }
       } catch {
+        readError = error.localizedDescription
         return []
       }
       return results
@@ -1280,6 +1324,17 @@ final class UsageStore: @unchecked Sendable {
     }
   }
 
+  /// Calls `body` for each row, and does not take a read error for the last row.
+  private func forEachRow(of statement: OpaquePointer, _ body: () -> Void) throws {
+    while true {
+      switch sqlite3_step(statement) {
+      case SQLITE_ROW: body()
+      case SQLITE_DONE: return
+      default: throw StoreError.executeFailed(errorMessage)
+      }
+    }
+  }
+
   private func withStatement<T>(_ sql: String, _ body: (OpaquePointer) throws -> T) throws -> T {
     var statement: OpaquePointer?
     guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
@@ -1419,15 +1474,15 @@ final class UsageStore: @unchecked Sendable {
       if let tool {
         bindText(statement, index: 1, value: tool.rawValue)
       }
-      while sqlite3_step(statement) == SQLITE_ROW {
-        guard let dateKeyCString = sqlite3_column_text(statement, 0) else { continue }
+      try forEachRow(of: statement) {
+        guard let dateKeyCString = sqlite3_column_text(statement, 0) else { return }
         let rawDateKey = String(cString: dateKeyCString)
         guard
           let normalizedDateKey = DateHelper.normalizedDateKey(
             from: rawDateKey, in: timeZone),
           shouldDelete(normalizedDateKey)
         else {
-          continue
+          return
         }
         rawDateKeys.insert(rawDateKey)
       }

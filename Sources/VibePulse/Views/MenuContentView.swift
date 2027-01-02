@@ -19,7 +19,7 @@ struct MenuContentView: View {
       VStack(alignment: .leading, spacing: 12) {
         header
         totalSection
-        if let warning = model.databaseWarning {
+        if let warning = model.databaseWarning ?? model.databaseReadError {
           Text(warning)
             .font(.caption)
             .foregroundColor(.red)
