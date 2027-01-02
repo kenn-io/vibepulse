@@ -17,7 +17,7 @@ final class SubscriptionLimitsTests: XCTestCase {
     XCTAssertEqual(
       week(used: 50).forecast(asOf: now, now: now), .runsOut(now.addingTimeInterval(.days(2))))
     XCTAssertEqual(week(used: 28).forecast(asOf: now, now: now), .lastsUntilReset)
-    XCTAssertEqual(week(used: 0).forecast(asOf: now, now: now), .lastsUntilReset)
+    XCTAssertNil(week(used: 0).forecast(asOf: now, now: now))
     XCTAssertEqual(week(used: 100).forecast(asOf: now, now: now), .usedUp)
   }
 
@@ -183,6 +183,29 @@ final class SubscriptionLimitsTests: XCTestCase {
     XCTAssertEqual(tool.asked, [.codex])
     XCTAssertEqual(
       LimitsModel(defaults: defaults, read: tool.read).enabledProviders, [.codex])
+  }
+
+  @MainActor
+  func testAntigravityIsNotAskedWhileItUsesVertexAI() async throws {
+    let tool = FakeLimitTool([
+      .success(reading(used: 10)), .success(reading(used: 20)), .success(reading(used: 30)),
+    ])
+    let defaults = try makeDefaults()
+    let model = LimitsModel(defaults: defaults, read: tool.read)
+    model.setProvider(.antigravity, enabled: true)
+    await settled(model) { $0.readings[.antigravity] != nil }
+
+    model.setAntigravityUsesVertexAI(true)
+    XCTAssertNil(model.readings[.antigravity])
+    XCTAssertTrue(LimitsModel(defaults: defaults, read: tool.read).antigravityUsesVertexAI)
+    model.refresh(now: Date().addingTimeInterval(120))
+    model.setProvider(.codex, enabled: true)
+    await settled(model) { $0.readings[.codex] != nil }
+    XCTAssertEqual(tool.asked, [.antigravity, .codex])
+
+    model.setAntigravityUsesVertexAI(false)
+    await settled(model) { $0.readings[.antigravity] != nil }
+    XCTAssertEqual(tool.asked, [.antigravity, .codex, .antigravity])
   }
 
   @MainActor

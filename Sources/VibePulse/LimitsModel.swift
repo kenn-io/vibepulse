@@ -6,6 +6,9 @@ final class LimitsModel: ObservableObject {
   typealias Read = @Sendable (LimitProvider, RefreshCancellation) throws -> LimitReading
 
   @Published private(set) var enabledProviders: Set<LimitProvider>
+  /// Vertex AI bills by use and has no limits. VibePulse cannot detect this sign-in, because `agy`
+  /// takes it from the shell's environment, and without that it reports the Google account instead.
+  @Published private(set) var antigravityUsesVertexAI: Bool
   /// The last good readings. A failed read keeps the old one unless the account changed.
   @Published private(set) var readings: [LimitProvider: LimitReading] = [:]
   @Published private(set) var errors: [LimitProvider: String] = [:]
@@ -13,6 +16,7 @@ final class LimitsModel: ObservableObject {
   // Every menu open asks for a refresh.
   private static let minimumSecondsBetweenReads: TimeInterval = 60
   private static let enabledKey = "limitProviders"
+  private static let vertexAIKey = "antigravityUsesVertexAI"
 
   private let defaults: UserDefaults
   private let read: Read
@@ -29,6 +33,19 @@ final class LimitsModel: ObservableObject {
     self.read = read
     enabledProviders = Set(
       (defaults.stringArray(forKey: Self.enabledKey) ?? []).compactMap(LimitProvider.init))
+    antigravityUsesVertexAI = defaults.bool(forKey: Self.vertexAIKey)
+  }
+
+  func isBilledByUse(_ provider: LimitProvider) -> Bool {
+    provider == .antigravity && antigravityUsesVertexAI
+  }
+
+  func setAntigravityUsesVertexAI(_ usesVertexAI: Bool) {
+    guard usesVertexAI != antigravityUsesVertexAI else { return }
+    antigravityUsesVertexAI = usesVertexAI
+    defaults.set(usesVertexAI, forKey: Self.vertexAIKey)
+    forget(.antigravity)
+    refresh()
   }
 
   func setProvider(_ provider: LimitProvider, enabled: Bool) {
@@ -37,19 +54,25 @@ final class LimitsModel: ObservableObject {
       enabledProviders.insert(provider)
     } else {
       enabledProviders.remove(provider)
-      inFlight.removeValue(forKey: provider)?.cancel()
-      readings[provider] = nil
-      errors[provider] = nil
-      lastAttempt[provider] = nil
-      costlyProviders.remove(provider)
+      forget(provider)
     }
     defaults.set(enabledProviders.map(\.rawValue).sorted(), forKey: Self.enabledKey)
     refresh()
   }
 
+  private func forget(_ provider: LimitProvider) {
+    inFlight.removeValue(forKey: provider)?.cancel()
+    readings[provider] = nil
+    errors[provider] = nil
+    lastAttempt[provider] = nil
+    costlyProviders.remove(provider)
+  }
+
   func refresh(now: Date = Date()) {
     for provider in enabledProviders
-    where inFlight[provider] == nil && !costlyProviders.contains(provider) {
+    where inFlight[provider] == nil && !costlyProviders.contains(provider)
+      && !isBilledByUse(provider)
+    {
       if let last = lastAttempt[provider], last <= now,
         now.timeIntervalSince(last) < Self.minimumSecondsBetweenReads
       {
@@ -71,7 +94,7 @@ final class LimitsModel: ObservableObject {
     _ provider: LimitProvider, cancellation: RefreshCancellation,
     result: Result<LimitReading, Error>
   ) {
-    // The provider was turned off, and maybe on again, while this ran.
+    // The provider was turned off or its sign-in changed, and maybe back again, while this ran.
     guard inFlight[provider] === cancellation else { return }
     inFlight[provider] = nil
     switch result {

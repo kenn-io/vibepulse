@@ -86,7 +86,7 @@ extension LimitWindow {
     if usedPercent >= 100 { return .usedUp }
     guard let resetsAt, let duration, evenPaceLeftPercent(asOf: asOf) != nil else { return nil }
     let elapsed = duration - resetsAt.timeIntervalSince(asOf)
-    guard usedPercent > 0 else { return .lastsUntilReset }
+    guard usedPercent > 0 else { return nil }
     let runsOutAt = asOf.addingTimeInterval(elapsed * (100 - usedPercent) / usedPercent)
     guard runsOutAt < resetsAt else { return .lastsUntilReset }
     // Only a new reading can tell whether an old estimate came true.

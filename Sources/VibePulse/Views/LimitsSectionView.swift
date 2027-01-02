@@ -34,9 +34,22 @@ struct LimitsSectionView: View {
       let providers = LimitProvider.allCases.filter(limits.enabledProviders.contains)
       // One grid for all providers, so their bars line up.
       Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
+        Text("This Mac")
+          .font(.caption)
+          .foregroundColor(.secondary)
         ForEach(providers) { provider in
           header(provider, now: now)
             .padding(.top, provider == providers.first ? 0 : 6)
+          if limits.isBilledByUse(provider) {
+            GridRow {
+              Text("Vertex AI")
+              Text("Billed by use")
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .font(.subheadline)
+            .accessibilityElement(children: .combine)
+          }
           if let reading = limits.readings[provider] {
             ForEach(Array(reading.windows.enumerated()), id: \.offset) { _, window in
               LimitRow(window: window, asOf: reading.asOf, now: now)
@@ -67,7 +80,7 @@ struct LimitsSectionView: View {
         Text(age)
           .font(.caption)
           .foregroundColor(.secondary)
-      } else if reading == nil, limits.errors[provider] == nil {
+      } else if reading == nil, limits.errors[provider] == nil, !limits.isBilledByUse(provider) {
         ProgressView()
           .controlSize(.mini)
           .accessibilityLabel("Loading")
@@ -97,10 +110,6 @@ private struct LimitRow: View {
       if forecast == .resetPassed {
         Text("Reset since the last reading")
           .foregroundColor(.secondary)
-      } else if window.usedPercent <= 0 {
-        Text("Unused")
-          .foregroundColor(.secondary)
-          .frame(maxWidth: .infinity, alignment: .trailing)
       } else {
         VStack(alignment: .leading, spacing: 3) {
           HStack(spacing: 8) {
@@ -199,10 +208,9 @@ enum LimitText {
   static func help(_ window: LimitWindow, asOf: Date, now: Date) -> String {
     [
       window.resetsAt.map { "Resets \(exactTime($0, now: now))." },
-      window.usedPercent > 0
-        ? window.evenPaceLeftPercent(asOf: asOf).map {
-          "At an even pace, \(left($0)) (the mark on the bar)."
-        } : nil,
+      window.evenPaceLeftPercent(asOf: asOf).map {
+        "At an even pace, \(left($0)) (the mark on the bar)."
+      },
     ].compactMap { $0 }.joined(separator: " ")
   }
 

@@ -17,6 +17,19 @@ struct LimitProviderToggles: View {
           .toggleStyle(.checkbox)
         }
       }
+      if limits.enabledProviders.contains(.antigravity) {
+        Picker(
+          "Antigravity sign-in",
+          selection: Binding(
+            get: { limits.antigravityUsesVertexAI },
+            set: { limits.setAntigravityUsesVertexAI($0) }
+          )
+        ) {
+          Text("Google account").tag(false)
+          Text("Vertex AI").tag(true)
+        }
+        .fixedSize()
+      }
       Text(
         "Runs each tool's own command in the background with your existing login. "
           + "Checking uses none of the limit."
