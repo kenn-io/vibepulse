@@ -64,16 +64,16 @@ class SignedOut(ReportError):
     kind = "signedOut"
 
 
-class NoAnswer(ReportError):
-    """The tool gave no usable answer, and may have sent the question to a model."""
-
-    kind = "noAnswer"
-
-
 class UsedTheModel(ReportError):
     """The tool spent a model turn instead of answering. It must not be asked again."""
 
     kind = "usedTheModel"
+
+
+class NoAnswer(ReportError):
+    """The tool gave no usable answer, and may have sent the question to a model."""
+
+    kind = "noAnswer"
 
 
 # --- Running tools ---------------------------------------------------------------------------
