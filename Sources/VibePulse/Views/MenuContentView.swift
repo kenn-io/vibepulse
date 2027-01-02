@@ -37,7 +37,7 @@ struct MenuContentView: View {
           historySeries: visibleDailySeries,
           palette: palette,
           machineLabels: model.machineLabels,
-          emptyTodayMessage: emptyTodayMessage,
+          emptyMessage: chartMode == .today ? emptyTodayMessage : emptyHistoryMessage,
           tooltipBottomLimit: menuHeight.map { $0 - 8 }
         )
         // The hover tooltip hangs below the chart, over the legend.
@@ -296,6 +296,9 @@ struct MenuContentView: View {
     case .thirtyDays:
       return "Combined (last 30 days) by \(aggregationMode.title.lowercased())"
     case .oneYear:
+      guard model.isYearLoaded else {
+        return model.isRefreshing ? "Loading full year" : "Full year not loaded"
+      }
       return "Combined (last 12 months) by \(aggregationMode.title.lowercased())"
     }
   }
@@ -367,6 +370,12 @@ struct MenuContentView: View {
     guard let lastUpdated = model.lastUpdated, lastUpdated >= model.chartDateContext.startOfToday
     else { return "Today's usage has not loaded yet." }
     return "No usage yet today."
+  }
+
+  private var emptyHistoryMessage: String {
+    UsageSeriesFilters.visibleDailySeries(model.dailySeries, mode: chartMode).isEmpty
+      ? "No usage in this period."
+      : "Usage in this period has no breakdown by \(aggregationMode.title.lowercased())."
   }
 
   private var visibleCumulativeSeries: [UsageSeriesPoint] {

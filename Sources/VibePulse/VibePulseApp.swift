@@ -20,7 +20,8 @@ struct VibePulseApp: App {
     } label: {
       MenuBarLabelView(
         totalText: model.menuTotalText,
-        updatePending: updaterController.pendingUpdate != nil
+        updatePending: updaterController.pendingUpdate != nil,
+        refreshFailed: model.lastRefreshFailed
       )
     }
     .menuBarExtraStyle(.window)

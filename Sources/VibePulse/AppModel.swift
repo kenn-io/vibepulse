@@ -19,6 +19,8 @@ final class AppModel: ObservableObject {
   @Published private(set) var chartDateContext = UsageDateContext()
   @Published var lastUpdated: Date?
   @Published var statusMessage: String?
+  /// Stays set while the next refresh runs, unlike `statusMessage`.
+  @Published private(set) var lastRefreshFailed = false
   /// Set for the whole run when a database could not be opened at launch.
   let databaseWarning: String?
   @Published var isRefreshing = false
@@ -110,9 +112,9 @@ final class AppModel: ObservableObject {
   private let refreshService: UsageRefreshService
   private let nonAutomatedRefreshService: UsageRefreshService
   private var sourceConfigurationGeneration = 0
-  private var lastYearRefresh: UsageDateContext?
+  @Published private var lastYearRefresh: UsageDateContext?
   // Agents whose part of the last year import failed. The year view retries only these.
-  private var failedYearAgents: Set<UsageAgent> = []
+  @Published private var failedYearAgents: Set<UsageAgent> = []
   private var pendingRefresh: (now: Date, refreshHistory: Bool)?
   private struct Source: Equatable {
     let agentsviewPath: String
@@ -267,6 +269,11 @@ final class AppModel: ObservableObject {
 
   private var yearAgentsToRetry: Set<UsageAgent> {
     chartMode == .oneYear ? failedYearAgents : []
+  }
+
+  /// False while the stored months can be missing usage, so their total is too low.
+  var isYearLoaded: Bool {
+    lastYearRefresh?.todayKey == UsageDateContext().todayKey && failedYearAgents.isEmpty
   }
 
   private func needsYearRefresh(context: UsageDateContext) -> Bool {
@@ -466,6 +473,7 @@ final class AppModel: ObservableObject {
       if agentsChanged { reloadFromStore(context: UsageDateContext()) }
     }
     statusMessage = errors.isEmpty ? nil : errors.joined(separator: " | ")
+    lastRefreshFailed = !errors.isEmpty
     if errors.isEmpty { lastUpdated = context.now }
     if succeeded.count == scopes.count {
       if context.includesYear {
