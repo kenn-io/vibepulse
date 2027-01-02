@@ -3,7 +3,8 @@
 
 // Evenly spaced round values from zero that cover `maximum`.
 function axisTicks(maximum) {
-  if (!(maximum > 0)) return [0, 1]
+  // Below this, rounding would make every step zero.
+  if (!(maximum > 1e-9)) return [0, 1]
   var rough = maximum / 4
   var power = Math.pow(10, Math.floor(Math.log(rough) / Math.LN10))
   var step = [1, 2, 2.5, 5, 10].map(function(n) { return n * power })

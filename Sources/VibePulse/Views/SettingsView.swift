@@ -61,6 +61,7 @@ struct SettingsView: View {
             }
           } else if let error = model.statusMessage {
             helperText("Could not look for agents. \(error)")
+              .lineLimit(4)
           } else {
             helperText("No agents with priced usage were found in the \(discoveryPeriod).")
           }

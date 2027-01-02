@@ -30,6 +30,12 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
   // it would restart that work on every refresh. The limit only has to end a real hang.
   private static let commandTimeLimitMinutes = 30
 
+  // Names come from other computers too. Each one costs storage at every refresh and drawing time.
+  static let maximumNamesPerDay = 50
+  static let maximumTextLength = 200
+  // Far above any real cost, and low enough that sums stay finite and the total fits the menu bar.
+  private static let maximumNumber = 1e15
+
   private let commandRunner: (([String]) throws -> Data)?
   private let requestLoader: ((URLRequest) throws -> Data)?
   private var cliMachineLabels: MachineLabels?
@@ -199,6 +205,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     return ["message", "detail", "error"].lazy
       .compactMap { body[$0] as? String }
       .first { !$0.isEmpty }
+      .map { String($0.prefix(maximumTextLength)) }
   }
 
   /// Failed commands can print hundreds of progress lines before the error itself, and older
@@ -482,7 +489,7 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
   private static func parseModelBreakdowns(_ value: Any?) throws -> [DailyModelBreakdown]? {
     guard let value else { return nil }
     guard let rows = value as? [Any] else { throw FetchError.invalidOutput }
-    var modelBreakdowns: [DailyModelBreakdown] = []
+    var modelBreakdowns: [NamedCost] = []
     for rawRow in rows {
       guard
         let row = rawRow as? [String: Any],
@@ -492,15 +499,15 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       else {
         throw FetchError.invalidOutput
       }
-      modelBreakdowns.append(DailyModelBreakdown(modelName: modelName, cost: cost))
+      modelBreakdowns.append((modelName, cost))
     }
-    return modelBreakdowns
+    return bounded(modelBreakdowns).map { DailyModelBreakdown(modelName: $0.name, cost: $0.cost) }
   }
 
   private static func parseMachineBreakdowns(_ value: Any?) throws -> [DailyMachineBreakdown]? {
     guard let value else { return nil }
     guard let rows = value as? [Any] else { throw FetchError.invalidOutput }
-    var breakdowns: [DailyMachineBreakdown] = []
+    var breakdowns: [NamedCost] = []
     for rawRow in rows {
       guard
         let row = rawRow as? [String: Any],
@@ -510,9 +517,28 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
       else {
         throw FetchError.invalidOutput
       }
-      breakdowns.append(DailyMachineBreakdown(machineName: machineName, cost: cost))
+      breakdowns.append((machineName, cost))
     }
-    return breakdowns
+    return bounded(breakdowns).map { DailyMachineBreakdown(machineName: $0.name, cost: $0.cost) }
+  }
+
+  private typealias NamedCost = (name: String, cost: Double)
+
+  /// Shortens long names and adds the smallest costs up under one name, so the sum stays the same.
+  private static func bounded(_ rows: [NamedCost]) -> [NamedCost] {
+    guard
+      rows.count > maximumNamesPerDay || rows.contains(where: { $0.name.count > maximumTextLength })
+    else { return rows }
+    var costs: [String: Double] = [:]
+    for row in rows { costs[String(row.name.prefix(maximumTextLength)), default: 0] += row.cost }
+    let largestFirst = costs.sorted {
+      $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+    }
+    for row in largestFirst.dropFirst(maximumNamesPerDay) {
+      costs[row.key] = nil
+      costs["Other", default: 0] += row.value
+    }
+    return costs.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
   }
 
   private static func parseNumber(_ value: Any?) -> Double? {
@@ -521,20 +547,11 @@ final class UsageFetcher: UsageFetching, @unchecked Sendable {
     {
       return microdollars / 1_000_000
     }
-    if let doubleValue = value as? Double {
-      return doubleValue.isFinite ? doubleValue : nil
+    let number = value as? Double ?? (value as? NSNumber)?.doubleValue
+    // False for NaN and the infinities too.
+    return (number ?? (value as? String).flatMap { Double($0) }).flatMap {
+      abs($0) <= maximumNumber ? $0 : nil
     }
-    if let number = value as? NSNumber {
-      let parsed = number.doubleValue
-      return parsed.isFinite ? parsed : nil
-    }
-    if let string = value as? String,
-      let parsed = Double(string),
-      parsed.isFinite
-    {
-      return parsed
-    }
-    return nil
   }
 }
 

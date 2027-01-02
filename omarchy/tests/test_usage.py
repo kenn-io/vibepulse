@@ -262,6 +262,7 @@ def test_reports_accept_both_ways_agentsview_writes_money():
     [
         {"date": "someday", "totalCost": 1},
         {"date": "2026-12-25", "totalCost": "NaN"},
+        {"date": "2026-12-25", "totalCost": 1e300},
         {"date": "2026-12-25", "totalCost": 1, "modelBreakdowns": [{"modelName": "opus"}]},
     ],
 )
@@ -269,6 +270,37 @@ def test_a_malformed_row_fails_the_report_instead_of_lowering_the_total(row):
     good = {"date": "2026-12-24", "totalCost": 1}
     with pytest.raises(ReportError):
         vibepulse.parse_days(json.dumps({"daily": [good, row]}).encode())
+
+
+def test_the_smallest_of_many_names_are_added_up():
+    costs = {f"m{n}": n for n in range(1, 61)} | {"x" * 300: 100}
+    row = {
+        "date": "2026-12-25",
+        "totalCost": 1930,
+        "modelBreakdowns": [{"modelName": name, "cost": cost} for name, cost in costs.items()],
+        "machineBreakdowns": [],
+    }
+
+    models = vibepulse.parse_days(json.dumps({"daily": [row]}).encode())["2026-12-25"].models
+
+    assert len(models) == 51
+    assert models["x" * 200] == 100
+    assert models["m12"] == 12
+    assert models["Other"] == 66  # 1 to 11
+
+
+def test_a_view_never_draws_more_series_than_a_day_can_have(tmp_path):
+    def models(first):
+        return DayUsage(50, {f"m{n}": 1 for n in range(first, first + 50)}, {"m1": 50})
+
+    source = FakeAgentsview(
+        {"claude": {"2026-12-24": models(0), "2026-12-25": models(50)}, "codex": {}}
+    )
+    view = report(source, "2026-12-25T08:00", tmp_path)["views"]["model"]["month"]
+
+    assert len(view["series"]) == 51
+    assert view["total"] == 100
+    assert totals(view)["Other"] == 50
 
 
 def test_agentsview_failures_show_their_explanation(tmp_path):

@@ -520,6 +520,39 @@ final class UsageFetcherTests: XCTestCase {
     XCTAssertEqual(totals[1].machineBreakdowns?.count, 0)
   }
 
+  func testParseDailyTotalsAddsTheSmallestOfManyNamesUp() throws {
+    let long = String(repeating: "x", count: 300)
+    let costs = (1...60).map { ("m\($0)", Double($0)) } + [(long, 100)]
+    let models = costs.map { #"{"modelName":"\#($0.0)","cost":\#($0.1)}"# }
+    let machines = costs.map { #"{"machineName":"\#($0.0)","cost":\#($0.1)}"# }
+    let json = #"""
+      {"daily":[{"date":"2026-07-17","totalCost":1930,
+        "modelBreakdowns":[\#(models.joined(separator: ","))],
+        "machineBreakdowns":[\#(machines.joined(separator: ","))]}]}
+      """#
+
+    let day = try XCTUnwrap(UsageFetcher.parseDailyTotals(data: Data(json.utf8)).first)
+
+    let byModel = try XCTUnwrap(day.modelBreakdowns).map { ($0.modelName, $0.cost) }
+    let byMachine = try XCTUnwrap(day.machineBreakdowns).map { ($0.machineName, $0.cost) }
+    for rows in [byModel, byMachine] {
+      let named = Dictionary(uniqueKeysWithValues: rows)
+      XCTAssertEqual(named.count, 51)
+      XCTAssertEqual(named[String(repeating: "x", count: 200)], 100)
+      XCTAssertEqual(named["m12"], 12)
+      // 1 to 11 are the eleven smallest.
+      XCTAssertEqual(named["Other"], 66)
+      XCTAssertEqual(named.values.reduce(0, +), 1930)
+    }
+  }
+
+  func testParseDailyTotalsRejectsAnImpossibleCost() {
+    for cost in ["1e300", #""nan""#, #"{"microdollars":1e22}"#] {
+      let json = #"{"daily":[{"date":"2026-07-17","totalCost":\#(cost)}]}"#
+      XCTAssertThrowsError(try UsageFetcher.parseDailyTotals(data: Data(json.utf8)), cost)
+    }
+  }
+
   func testParseDailyTotalsRejectsMalformedMachineBreakdownField() throws {
     let json =
       #"{"daily":[{"date":"2026-07-17","totalCost":7.25,"machineBreakdowns":"malformed"}]}"#
