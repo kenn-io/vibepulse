@@ -14,6 +14,7 @@ test("axis ticks are round and cover the largest value", () => {
   assert.deepEqual([...format.axisTicks(13.58)], [0, 5, 10, 15])
   assert.deepEqual([...format.axisTicks(400)], [0, 100, 200, 300, 400])
   assert.deepEqual([...format.axisTicks(0)], [0, 1])
+  assert.deepEqual([...format.axisTicks(5e-324)], [0, 1])
 })
 
 test("the pointer picks the closest sample, or the slot it is over", () => {

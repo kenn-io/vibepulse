@@ -36,6 +36,12 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 MINIMUM_VISIBLE_COST = 0.0001
+# Far above any real number, and low enough that sums stay finite and a total fits the bar.
+MAXIMUM_NUMBER = 1e15
+# Names come from other computers too. Each one costs storage at every refresh, and the desktop
+# shell draws every series.
+MAXIMUM_NAMES = 50
+MAXIMUM_TEXT_LENGTH = 200
 STATE_VERSION = 1
 
 # The first command after an agentsview upgrade can rebuild its whole archive, and stopping it
@@ -192,7 +198,8 @@ def json_error_reason(text: str | bytes) -> str | None:
         return None
     # CLI errors carry a category in `error` and the explanation in `message`.
     reasons = (body.get(key) for key in ("message", "detail", "error"))
-    return next((reason for reason in reasons if isinstance(reason, str) and reason), None)
+    found = next((reason for reason in reasons if isinstance(reason, str) and reason), None)
+    return found and found[:MAXIMUM_TEXT_LENGTH]
 
 
 def failure_reason(result: subprocess.CompletedProcess[bytes]) -> str:
@@ -333,7 +340,20 @@ def parse_number(value: Any) -> float | None:
         number = float(value)
     except (ValueError, OverflowError):
         return None
-    return number if math.isfinite(number) else None
+    # False for NaN and the infinities too.
+    return number if abs(number) <= MAXIMUM_NUMBER else None
+
+
+def smallest_names(costs: dict[str, float]) -> set[str]:
+    """The names to add up under one, so that not too many are left."""
+    return set(sorted(costs, key=lambda name: (-costs[name], name))[MAXIMUM_NAMES:])
+
+
+def add_up(costs: dict[str, float], names: set[str]) -> dict[str, float]:
+    """`costs` with those of `names` under "Other"."""
+    kept = {name: cost for name, cost in costs.items() if name not in names}
+    other = sum(cost for name, cost in costs.items() if name in names)
+    return kept | {"Other": kept.get("Other", 0) + other} if len(kept) < len(costs) else costs
 
 
 def _parse_report(data: bytes) -> tuple[dict[str, Any], list[Any]]:
@@ -381,8 +401,9 @@ def parse_days(data: bytes) -> dict[str, DayUsage]:
             name, cost = item[name_key], parse_number(item["cost"])
             if not isinstance(name, str) or cost is None:
                 raise TypeError(key)
+            name = name[:MAXIMUM_TEXT_LENGTH]
             costs[name] = costs.get(name, 0) + cost
-        return costs
+        return add_up(costs, smallest_names(costs))
 
     days: dict[str, DayUsage] = {}
     for row in _parse_report(data)[1]:
@@ -784,6 +805,10 @@ def group_charts(
 
 def draw_charts(charts: dict[str, Chart], label: Callable[[str], str]) -> dict[str, Any]:
     """Names, colors, and orders the series of one grouping."""
+    hidden = smallest_names(sum_costs(chart.totals for chart in charts.values()))
+    for chart in charts.values():
+        chart.rows = [add_up(row, hidden) for row in chart.rows]
+        chart.totals = add_up(chart.totals, hidden)
 
     def ordered(rows: Iterable[dict[str, float]]) -> list[str]:
         names = {n for row in rows for n, cost in row.items() if cost > MINIMUM_VISIBLE_COST}
