@@ -238,11 +238,36 @@ def test_the_year_is_twelve_calendar_months(today, start):
 
 @pytest.mark.parametrize(
     ("setting", "timezone"),
-    [(":Asia/Tokyo", "Asia/Tokyo"), ("UTC0", "UTC"), ("/etc/localtime", "UTC")],
+    [(":Asia/Tokyo", "Asia/Tokyo"), ("UTC0", "UTC"), ("/no/such/file", "UTC")],
 )
 def test_a_timezone_setting_that_is_not_a_known_name_means_utc(monkeypatch, setting, timezone):
     monkeypatch.setenv("TZ", setting)
     assert vibepulse.system_timezone() == timezone
+
+
+@pytest.mark.parametrize("prefix", ["", ":"])
+def test_a_timezone_setting_can_be_a_link_to_the_zone(tmp_path, monkeypatch, prefix):
+    link = tmp_path / "localtime"
+    link.symlink_to("/usr/share/zoneinfo/Asia/Tokyo")
+    monkeypatch.setenv("TZ", f"{prefix}{link}")
+    assert vibepulse.system_timezone() == "Asia/Tokyo"
+
+
+@pytest.mark.parametrize("content", ['{"version": 1, "days"', "", "[]", '{"version": 1}'])
+def test_a_damaged_file_is_kept_and_reported(tmp_path, content):
+    (tmp_path / "usage.json").write_text(content)
+    source = FakeAgentsview({"claude": {"2026-12-25": day(1)}}, broken={"discovery"})
+
+    assert report(source, "2026-12-25T08:00", tmp_path)["errors"] == ["offline"]
+    assert (tmp_path / "usage.json").read_text() == content
+    source.broken = set()
+    repaired = report(source, "2026-12-25T08:05", tmp_path)
+    after = report(source, "2026-12-25T08:10", tmp_path)
+
+    assert repaired["todayTotal"] == 1
+    assert "usage.damaged.json" in repaired["errors"][0]
+    assert (tmp_path / "usage.damaged.json").read_text() == content
+    assert after["errors"] == []
 
 
 def test_reports_accept_both_ways_agentsview_writes_money():

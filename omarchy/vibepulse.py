@@ -265,8 +265,8 @@ class Config:
 
 def system_timezone() -> str:
     name = os.environ.get("TZ", "").lstrip(":")
-    if not name:
-        _, found, name = os.path.realpath("/etc/localtime").partition("/zoneinfo/")
+    if not name or name.startswith("/"):
+        _, found, name = os.path.realpath(name or "/etc/localtime").partition("/zoneinfo/")
         if not found:
             return "UTC"
     try:
@@ -547,10 +547,12 @@ class State:
     updated_at: float | None = None
     """The day of the last complete year import."""
     year_day: str | None = None
+    """Whether the file exists but cannot be understood."""
+    damaged: bool = False
 
     @classmethod
     def load(cls, path: Path, source: dict[str, Any]) -> State:
-        """What is stored for `source`, or an empty state for any other or unreadable one."""
+        """What is stored for `source`, or an empty state for any other or damaged one."""
         try:
             raw = json.loads(path.read_text())
             if raw["version"] != STATE_VERSION or raw["source"] != source:
@@ -569,8 +571,10 @@ class State:
                 updated_at=raw["updatedAt"],
                 year_day=raw["yearDay"],
             )
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        except FileNotFoundError:
             return cls(source)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return cls(source, damaged=True)
 
     def save(self, path: Path) -> None:
         def plain(usages: dict[str, DayUsage]) -> dict[str, Any]:
@@ -589,7 +593,11 @@ class State:
             separators=(",", ":"),
         )
         temporary = path.with_suffix(".tmp")
-        temporary.write_text(text)
+        with open(temporary, "w") as file:
+            file.write(text)
+            file.flush()
+            # Otherwise a power loss can leave an empty file under the final name.
+            os.fsync(file.fileno())
         temporary.replace(path)
 
 
@@ -873,6 +881,10 @@ def usage_report(
         except ReportError as error:
             errors = [str(error)]
         else:
+            if state.damaged:
+                kept = path.with_suffix(".damaged.json")
+                path.replace(kept)
+                errors.append(f"Older usage could not be read. The file is kept as {kept}.")
             state.save(path)
         return build_report(state, config, clock, errors)
 
