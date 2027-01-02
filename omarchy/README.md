@@ -83,6 +83,8 @@ Python's standard library. The panels draw what it returns.
   minute, and is kept in memory only. If a tool ever answers by using the model,
   VibePulse does not ask it again until you remove and restore the provider or
   restart the shell.
+- A damaged `usage.json` is kept as `usage.damaged.json`, and the next refresh starts
+  a new one.
 - A failed refresh keeps the last numbers and shows the reason. Limits are the
   exception when you are signed out or the account reports none, because the numbers
   may belong to the account used before.
