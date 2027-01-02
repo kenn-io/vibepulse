@@ -17,6 +17,7 @@ Item {
 
   // Asking again would use up some of the limit.
   property bool costly: false
+  property int unanswered: 0
   property real lastAttempt: 0
 
   onActiveChanged: {
@@ -28,6 +29,7 @@ Item {
     reading = null
     error = ""
     costly = false
+    unanswered = 0
     lastAttempt = 0
   }
 
@@ -48,6 +50,7 @@ Item {
     } catch (e) {
       report = { error: { kind: "failed", message: "VibePulse's helper stopped unexpectedly." } }
     }
+    unanswered = report.error && report.error.kind === "noAnswer" ? unanswered + 1 : 0
     if (!report.error) {
       reading = report
       error = ""
@@ -55,6 +58,11 @@ Item {
     }
     error = String(report.error.message)
     if (report.error.kind === "usedTheModel") costly = true
+    if (unanswered === 3) {
+      costly = true
+      error += " Paused, because each check can use some of the limit. To try again, remove "
+        + provider + " from \"limits\" and add it back, or restart the shell."
+    }
     // The account changed or was signed out, so the old numbers may belong to another one.
     if (report.error.kind === "noLimits" || report.error.kind === "signedOut") reading = null
   }

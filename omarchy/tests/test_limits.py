@@ -214,9 +214,30 @@ print("closed" if sys.stdin.read() == "" else "more input")
             "network unreachable",
         ),
         ("claude", "claude", "echo 'Sign in first' >&2; exit 1", "signedOut", "Sign in first"),
+        (
+            "claude",
+            "claude",
+            "echo 'You have used 5%'",
+            "noAnswer",
+            "This version of claude reports limits in a format VibePulse can't read.",
+        ),
+        (
+            "antigravity",
+            "agy",
+            "echo 'Here is a poem'",
+            "noAnswer",
+            "This version of agy reports limits in a format VibePulse can't read.",
+        ),
+        (
+            "codex",
+            "codex",
+            "echo '{}'",
+            "failed",
+            "This version of codex reports limits in a format VibePulse can't read.",
+        ),
     ],
 )
-def test_being_signed_out_is_told_apart_from_other_failures(
+def test_the_kind_of_a_failure_decides_what_happens_next(
     tmp_path, provider, command, script, kind, message
 ):
     tool = tmp_path / ".local/bin" / command

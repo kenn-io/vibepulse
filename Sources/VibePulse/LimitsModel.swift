@@ -20,6 +20,9 @@ final class LimitsModel: ObservableObject {
   private var lastAttempt: [LimitProvider: Date] = [:]
   // Asking these again would use up some of the limit.
   private var costlyProviders: Set<LimitProvider> = []
+  // A check without a usable answer may have been sent to a model, which VibePulse cannot see.
+  private static let unansweredReadsBeforePause = 3
+  private var unansweredReads: [LimitProvider: Int] = [:]
 
   init(
     defaults: UserDefaults = .standard,
@@ -35,6 +38,7 @@ final class LimitsModel: ObservableObject {
     guard enabled != enabledProviders.contains(provider) else { return }
     if enabled {
       enabledProviders.insert(provider)
+      unansweredReads[provider] = nil
     } else {
       enabledProviders.remove(provider)
       inFlight.removeValue(forKey: provider)?.cancel()
@@ -74,6 +78,7 @@ final class LimitsModel: ObservableObject {
     // The provider was turned off, and maybe on again, while this ran.
     guard inFlight[provider] === cancellation else { return }
     inFlight[provider] = nil
+    let previouslyUnanswered = unansweredReads.removeValue(forKey: provider) ?? 0
     switch result {
     case .success(let reading):
       readings[provider] = reading
@@ -82,6 +87,17 @@ final class LimitsModel: ObservableObject {
       errors[provider] = error.localizedDescription
       switch error {
       case LimitReader.ReadError.usedTheModel: costlyProviders.insert(provider)
+      // Codex is asked through an interface that starts no model turn.
+      case LimitReader.ReadError.timedOut where provider != .codex,
+        LimitReader.ReadError.unreadable where provider != .codex:
+        guard previouslyUnanswered + 1 == Self.unansweredReadsBeforePause else {
+          unansweredReads[provider] = previouslyUnanswered + 1
+          break
+        }
+        costlyProviders.insert(provider)
+        errors[provider] =
+          "\(error.localizedDescription) Paused, because each check can use some of the limit. "
+          + "To try again, turn \(provider.displayName) off and on in Settings."
       // The account changed or was signed out, so the old numbers may belong to another one.
       case LimitReader.ReadError.noLimits, LimitReader.ReadError.signedOut:
         readings[provider] = nil

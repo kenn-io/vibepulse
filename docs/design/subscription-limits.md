@@ -32,7 +32,9 @@ answer, the time it was fetched, and the account it belongs to. VibePulse runs
 the command to bring that copy up to date and then reads only the copy, so an old
 reading shows its real age. Numbers saved for another account are ignored. If a
 version of Claude Code sends `/usage` to the model instead of answering it, VibePulse
-stops asking until the provider is turned off and on again or the app restarts.
+stops asking until the provider is turned off and on again or the app restarts. It
+does the same when Claude Code or Antigravity times out or gives an unreadable
+answer three times in a row, because a model turn can look like that.
 
 **Codex** exits without answering if its input closes, so `CommandRunner` keeps
 the input open until the answer arrives and then closes it.

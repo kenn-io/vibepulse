@@ -270,6 +270,38 @@ final class SubscriptionLimitsTests: XCTestCase {
   }
 
   @MainActor
+  func testAToolIsPausedAfterThreeChecksInARowWithoutAnAnswer() async throws {
+    let timedOut = LimitReader.ReadError.timedOut(.claude)
+    let unreadable = LimitReader.ReadError.unreadable(.claude)
+    let tool = FakeLimitTool([
+      .failure(timedOut), .failure(unreadable), .success(reading(used: 10)),
+      .failure(timedOut), .failure(unreadable), .failure(timedOut),
+    ])
+    let model = LimitsModel(defaults: try makeDefaults(), read: tool.read)
+    model.setProvider(.claude, enabled: true)
+    await settled(model) { $0.errors[.claude] == timedOut.localizedDescription }
+    var now = Date()
+    func ask(until done: @escaping (LimitsModel) -> Bool) async {
+      now += 120
+      model.refresh(now: now)
+      await settled(model, until: done)
+    }
+
+    await ask { $0.errors[.claude] == unreadable.localizedDescription }
+    // An answer starts the count again.
+    await ask { $0.readings[.claude] != nil }
+    await ask { $0.errors[.claude] == timedOut.localizedDescription }
+    await ask { $0.errors[.claude] == unreadable.localizedDescription }
+    await ask { $0.errors[.claude]?.contains("Paused") == true }
+    XCTAssertNotNil(model.readings[.claude])
+
+    model.refresh(now: now + 120)
+    model.setProvider(.codex, enabled: true)
+    await settled(model) { $0.errors[.codex] != nil }
+    XCTAssertEqual(tool.asked, Array(repeating: .claude, count: 6) + [.codex])
+  }
+
+  @MainActor
   func testTurningAProviderOffAndOnUsesOnlyTheNewAnswer() async throws {
     let firstAsked = expectation(description: "first read started")
     let reads = OSAllocatedUnfairLock(initialState: 0)
